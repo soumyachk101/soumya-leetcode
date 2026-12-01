@@ -948,15 +948,25 @@ def render_highlights_svg(gh: dict, lc: dict, static: bool = False) -> str:
             '<tspan fill="#f2d489" font-weight="bold">FusioniX&#x27;26 Joint Winner</tspan>',
         ),
         (
+            "❯",
+            "#d8a63f",
+            '<tspan fill="#f2d489" font-weight="bold">DrishtiNet</tspan>'
+            '<tspan fill="#9a9488">: </tspan>'
+            '<tspan fill="#ece4d4">attack-path graph risk engine · </tspan>'
+            '<tspan fill="#d8a63f" font-weight="bold">Google DeepMind × Cloud &#x27;26 Regional Finalist</tspan>',
+        ),
+        (
             "★",
             "#93a7c4",
             '<tspan fill="#93a7c4" font-weight="bold">Events</tspan>'
             '<tspan fill="#9a9488">: </tspan>'
-            '<tspan fill="#ece4d4">ISRO BAH &#x27;26 </tspan>'
-            '<tspan fill="#9a9488">· </tspan>'
-            '<tspan fill="#d4606c" font-weight="600">AKI HACKS × Hacktoberfest &#x27;26</tspan>'
+            '<tspan fill="#f2d489" font-weight="600">Google DeepMind × Cloud &#x27;26</tspan>'
             '<tspan fill="#9a9488"> · </tspan>'
-            '<tspan fill="#93a7c4" font-weight="600">SWOC Season 7</tspan>',
+            '<tspan fill="#ece4d4">ISRO BAH &#x27;26</tspan>'
+            '<tspan fill="#9a9488"> · </tspan>'
+            '<tspan fill="#d4606c" font-weight="600">Hacktoberfest &#x27;26</tspan>'
+            '<tspan fill="#9a9488"> · </tspan>'
+            '<tspan fill="#93a7c4" font-weight="600">SWOC S7</tspan>',
         ),
         (
             "◈",
@@ -1090,7 +1100,7 @@ def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
         ("Seeking", "Systems & DevTools roles"),
         ("Focus", "AI agent runtimes & engines"),
         ("Winner", "FusioniX'26 Joint Winner"),
-        ("Hackathons", "15+ shipped · Hacktoberfest '26"),
+        ("Hackathons", "17x · Google Startup Buildathon"),
         ("Web", "soumyachakraborty.dev"),
     ]
 
@@ -1117,7 +1127,12 @@ def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
     FADE = 0.40
 
     rows = max(len(left_col), len(right_col)) + 2
-    height = round(BAR_H + 16 + rows * LH + 32)
+    cols_end_y = BAR_H + 16 + LH * 0.75 + (rows - 1) * LH + 10
+    feat_y = round(cols_end_y + 10)
+    feat_h = 30
+    bar_y = feat_y + feat_h + 13
+    bar_h = 10
+    height = bar_y + bar_h + 14
 
     def anim(i: int) -> str:
         if static:
@@ -1169,7 +1184,7 @@ def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
     ]
 
     div_top = BAR_H + 16
-    div_bot = height - 36
+    div_bot = round(cols_end_y)
     parts.append(
         f'<line x1="425" y1="{div_top}" x2="425" y2="{div_bot}" stroke="#1c1c26" stroke-dasharray="3 3"/>'
     )
@@ -1234,11 +1249,26 @@ def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
         y += LH
         step += 1
 
-    # Bottom single unified continuous spectrum bar (puro 1 ta unbroken line across full width)
+    # Featured achievement callout spanning full width above spectrum bar
     bar_x = 36
     bar_w = W - bar_x * 2  # 788px (spans from x=36 to x=824)
-    bar_y = height - 23
-    bar_h = 10
+    parts.append(
+        f'<g opacity="{op}">'
+        f'<rect x="{bar_x}" y="{feat_y}" width="{bar_w}" height="{feat_h}" rx="6" fill="#14141b" stroke="#2a2a34" stroke-width="0.9"/>'
+        f'<rect x="{bar_x}" y="{feat_y + 5}" width="3" height="{feat_h - 10}" rx="1.5" fill="#d8a63f"/>'
+        f'<rect x="{bar_x + 12}" y="{feat_y + 5}" width="74" height="20" rx="4" fill="#1c1218" stroke="#b03a45" stroke-width="0.9"/>'
+        f'<circle cx="{bar_x + 22}" cy="{feat_y + 15}" r="2.5" fill="#d8a63f"/>'
+        f'<text x="{bar_x + 30}" y="{feat_y + 18.5}" font-family="{FONT}" font-size="10" font-weight="bold" letter-spacing="0.5" fill="#f2d489">FINALIST</text>'
+        f'<text x="{bar_x + 98}" y="{feat_y + 19.0}" font-family="{FONT}" font-size="12.0">'
+        f'<tspan fill="{INK}">Google DeepMind × Google Cloud Startup Buildathon &#x2019;26</tspan>'
+        f'<tspan fill="{DIM}"> &#x2013; </tspan>'
+        f'<tspan fill="#f2d489" font-weight="bold">Regional Finalist</tspan></text>'
+        f'<text x="{bar_x + bar_w - 12}" y="{feat_y + 18.5}" text-anchor="end" font-family="{FONT}" font-size="10.5" fill="#93a7c4">NOV 28, 2026</text>'
+        f'{anim(step)}</g>'
+    )
+    step += 1
+
+    # Bottom single unified continuous spectrum bar (puro 1 ta unbroken line across full width)
 
     orb_anim = "" if static else (
         f'<circle cy="{bar_y + bar_h / 2:.1f}" r="4" fill="#d8a63f">'
