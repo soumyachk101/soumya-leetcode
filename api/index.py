@@ -1,13 +1,14 @@
-"""Vercel Serverless Function: Real-Time Animated Stats SVGs (LeetCode + GitHub).
+"""Vercel Serverless Function: Real-Time Anodized Graphite Stats SVGs.
 
 Endpoints:
 - /card.svg           : LeetCode donut progress chart, difficulty bars, ranking & streak
-- /badges.svg         : LeetCode earned badges with icons & issue dates
-- /streak.svg         : LeetCode 3-column stats card with animated green streak ring
-- /github-heatmap.svg : Real-Time GitHub 53-week contribution calendar heatmap
-- /github-streak.svg  : Real-Time GitHub contributions streak card
-- /highlights.svg     : Real-Time terminal highlights card with live GitHub & LeetCode numbers
-- /                   : Interactive dark-mode preview & documentation
+- /badges.svg         : LeetCode earned badges with embedded icons & dates
+- /streak.svg         : LeetCode 3-column cadence card with warm champagne ring
+- /github-heatmap.svg : GitHub 53-week percentile contribution matrix + velocity curve
+- /github-streak.svg  : GitHub shipping velocity card with nordic pine ring
+- /highlights.svg     : Architectural highlights bento (systems, awards, live telemetry)
+- /info-card.svg      : Engineering dossier with Buildathon finalist recognition
+- /                   : Dark-mode preview & API documentation
 """
 
 import base64
@@ -25,15 +26,123 @@ from bs4 import BeautifulSoup
 from PIL import Image
 import requests
 
-BG = "#0a0a0f"
-TRACK = "#14141b"
-BORDER = "#2a2a34"
-INK = "#ece4d4"
-DIM = "#9a9488"
-ACCENT = "#d8a63f"
-LC = {"Easy": "#5e7d8a", "Medium": "#d8a63f", "Hard": "#b03a45"}
-FONT = "ui-monospace, SFMono-Regular, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Cascadia Mono', 'Segoe UI Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'Roboto Mono', monospace"
-CRISP_CSS = "text{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:geometricPrecision;}image{image-rendering:-webkit-optimize-contrast;image-rendering:high-quality;}"
+PAL = {
+    "chassis":   "#0c0e12",
+    "chassis2":  "#12151c",
+    "surface":   "#151820",
+    "surface2":  "#1b202b",
+    "well":      "#080a0d",
+    "track":     "#1c212c",
+    "rule":      "#242936",
+    "rule_hi":   "#373f52",
+    "ink":       "#f3f4f6",
+    "muted":     "#a1a9b8",
+    "subtle":    "#7d8799",
+    "champagne": "#e0cfb4",
+    "champ_hi":  "#efe3cf",
+    "champ_lo":  "#595043",
+    "champ_bg":  "#191612",
+    "sage":      "#64a382",
+    "sage_hi":   "#80bd9c",
+    "sage_lo":   "#2c4e3f",
+    "sage_bg":   "#121d18",
+    "steel":     "#7c9cb8",
+    "steel_hi":  "#9cb8d1",
+    "steel_lo":  "#344659",
+    "steel_bg":  "#131922",
+    "bronze":    "#c79263",
+    "garnet":    "#c2706d",
+    "garnet_hi": "#d88b88",
+    "garnet_lo": "#573131",
+    "garnet_bg": "#1c1314",
+}
+
+LC = {"Easy": PAL["steel"], "Medium": PAL["bronze"], "Hard": PAL["garnet"]}
+LEVEL_COLORS = ("#151821", "#1d332a", "#2b5040", "#3e765c", "#64a382")
+MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+MONO = "'SF Mono', ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace"
+SANS = "'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+
+
+def P(key: str) -> str:
+    return PAL[key]
+
+
+def crisp_style(extra: str = "") -> str:
+    base = (
+        "text{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;}"
+        "@media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important;}}"
+    )
+    return f"<style>{base}{extra}</style>"
+
+
+def open_svg(w: int, h: int, title: str = "", extra_css: str = "", extra_defs: str = "") -> str:
+    aria = f' role="img" aria-label="{escape(title)}"' if title else ""
+    ttl = f"<title>{escape(title)}</title>\n" if title else ""
+    defs = (
+        "<defs>\n"
+        '  <linearGradient id="gPlate" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="{P("chassis2")}"/>'
+        f'<stop offset="100%" stop-color="{P("chassis")}"/>'
+        "</linearGradient>\n"
+        '  <linearGradient id="gBar" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="#191d27"/>'
+        f'<stop offset="100%" stop-color="{P("surface")}"/>'
+        "</linearGradient>\n"
+        f"{extra_defs}</defs>"
+    )
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
+        f'viewBox="0 0 {w} {h}"{aria} text-rendering="geometricPrecision" '
+        f'shape-rendering="geometricPrecision">\n{ttl}{crisp_style(extra_css)}\n{defs}\n'
+    )
+
+
+def close_svg() -> str:
+    return "</svg>\n"
+
+
+def chassis_rect(w: int, h: int, rx: int = 6) -> str:
+    return (
+        f'<rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="{rx}" '
+        f'fill="url(#gPlate)" stroke="{P("rule")}" stroke-width="1"/>'
+        f'<line x1="{rx}" y1="1.5" x2="{w - rx}" y2="1.5" stroke="{P("rule_hi")}" stroke-opacity="0.4" stroke-width="1"/>'
+    )
+
+
+def plate_header(w: int, left_label: str, right_label: str = "", h: int = 34, rx: int = 6, accent: str | None = None) -> str:
+    dot_col = accent or P("champagne")
+    parts = [
+        f'<path d="M1 {rx + 0.5} a{rx - 0.5} {rx - 0.5} 0 0 1 {rx - 0.5}-{rx - 0.5} '
+        f'h{w - 2 * rx} a{rx - 0.5} {rx - 0.5} 0 0 1 {rx - 0.5} {rx - 0.5} '
+        f'v{h - rx} h-{w - 2} z" fill="url(#gBar)"/>',
+        f'<line x1="1" y1="{h}" x2="{w - 1}" y2="{h}" stroke="{P("rule")}" stroke-width="1"/>',
+        f'<rect x="20" y="{h / 2 - 3:.1f}" width="6" height="6" rx="1" fill="{dot_col}"/>',
+        f'<text x="34" y="{h / 2 + 4:.1f}" font-family="{MONO}" font-size="11" '
+        f'font-weight="600" letter-spacing="0.8" fill="{P("ink")}">{escape(left_label)}</text>',
+    ]
+    if right_label:
+        parts.append(
+            f'<text x="{w - 20}" y="{h / 2 + 4:.1f}" text-anchor="end" font-family="{MONO}" '
+            f'font-size="10.5" letter-spacing="0.5" fill="{P("muted")}">{escape(right_label)}</text>'
+        )
+    return "\n".join(parts)
+
+
+def corner_ticks(w: int, h: int, inset: int = 12) -> str:
+    c = P("rule_hi")
+    L = 6
+    coords = [
+        (inset, inset, inset + L, inset, inset, inset + L),
+        (w - inset, inset, w - inset - L, inset, w - inset, inset + L),
+        (inset, h - inset, inset + L, h - inset, inset, h - inset - L),
+        (w - inset, h - inset, w - inset - L, h - inset, w - inset, h - inset - L),
+    ]
+    return "\n".join(
+        f'<path d="M{x1} {y1} L{x0} {y0} L{x2} {y2}" fill="none" stroke="{c}" stroke-width="1"/>'
+        for x0, y0, x1, y1, x2, y2 in coords
+    )
+
 
 LEETCODE_GRAPHQL = "https://leetcode.com/graphql"
 CORE_QUERY = """
@@ -214,53 +323,43 @@ def fetch_icon_b64(url: str) -> str:
         return ""
 
 
+
 def render_card_svg(d: dict, static: bool = False) -> str:
-    w, h = 860, 200
-    cx, cy, r = 128.0, 100.0, 62.0
-    stroke = 11.0
-    gap_deg = 8.0
+    w, h = 860, 214
+    cx, cy, r = 114.0, 124.0, 56.0
+    stroke = 9.5
+    gap_deg = 7.0
     circ = 2 * math.pi * r
 
-    solved, totals = d.get("solved", {}), d.get("totals", {})
+    solved = d.get("solved") or {}
+    totals = d.get("totals") or {}
     ranking = d.get("ranking", 0)
-    cal = d.get("calendar", {})
+    cal = d.get("calendar") or {}
     streak = cal.get("max_streak", 0)
     active_days = cal.get("active_days", 0)
+    username = d.get("username", "soumya-chk101")
+    solved_all = solved.get("All", sum(solved.get(k, 0) for k in ("Easy", "Medium", "Hard")))
 
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">',
-        f'<rect width="100%" height="100%" rx="8" fill="{BG}" stroke="{BORDER}" stroke-width="1.2"/>',
+        open_svg(w, h, f"LeetCode Stats: {solved_all} solved ({solved.get('Hard', 0)} Hard)"),
+        chassis_rect(w, h, rx=6),
+        plate_header(w, "LEETCODE TELEMETRY", f"leetcode.com/u/{username}", accent=P("steel_hi")),
+        f'<circle cx="{cx}" cy="{cy}" r="{r - 9:.1f}" fill="none" stroke="{P("rule")}" stroke-width="0.8"/>',
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{P("track")}" stroke-width="{stroke}"/>',
     ]
-    if not static:
-        parts.append(
-            f"<style>{CRISP_CSS}"
-            ".f{opacity:0;animation:fi .5s ease-out forwards}"
-            ".b{transform:scaleX(0);transform-origin:left;animation:gr .9s ease-out forwards}"
-            "@keyframes fi{to{opacity:1}}"
-            "@keyframes gr{to{transform:scaleX(1)}}"
-            "</style>"
-        )
-    else:
-        parts.append(f"<style>{CRISP_CSS}</style>")
-
-    def cls(name: str, delay: float) -> str:
-        return "" if static else f' class="{name}" style="animation-delay:{delay:.2f}s"'
-
-    parts.append(f'<g font-family="{FONT}">')
-    parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{TRACK}" stroke-width="{stroke}"/>')
 
     start_deg = -90.0
     order = ["Easy", "Medium", "Hard"]
-    total_solved = max(solved.get("All", sum(solved.get(k, 0) for k in order)), 1)
-
+    denom_all = max(solved_all, 1)
     for i, name in enumerate(order):
-        frac = solved.get(name, 0) / total_solved
+        val = solved.get(name, 0)
+        frac = val / denom_all
         sweep_deg = max(frac * 360.0 - gap_deg, 2.0)
         seg = circ * sweep_deg / 360.0
         rot = start_deg + gap_deg / 2.0
         arc = (
-            f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" '
-            f'stroke="{LC[name]}" stroke-width="{stroke}" stroke-linecap="round" '
+            f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{LC[name]}" '
+            f'stroke-width="{stroke}" stroke-linecap="butt" '
             f'stroke-dasharray="{seg:.1f} {circ - seg:.1f}" '
             f'transform="rotate({rot:.1f} {cx} {cy})"'
         )
@@ -270,226 +369,238 @@ def render_card_svg(d: dict, static: bool = False) -> str:
             parts.append(
                 arc + f' stroke-dashoffset="{seg:.1f}">'
                 f'<animate attributeName="stroke-dashoffset" from="{seg:.1f}" to="0" '
-                f'begin="{0.2 + i * 0.35:.2f}s" dur="0.7s" fill="freeze"/></circle>'
+                f'begin="{0.1 + i * 0.2:.2f}s" dur="0.65s" fill="freeze"/></circle>'
             )
         start_deg += frac * 360.0
 
     parts.append(
-        f'<g text-anchor="middle"{cls("f", 0.4)}>'
-        f'<text x="{cx}" y="{cy + 2}" font-size="32" font-weight="bold" fill="{INK}">{total_solved}</text>'
-        f'<text x="{cx}" y="{cy + 24}" font-size="12" font-weight="600" fill="{DIM}">solved</text>'
-        f"</g>"
+        f'<g text-anchor="middle">'
+        f'<text x="{cx}" y="{cy + 4}" font-family="{MONO}" font-size="28" font-weight="700" fill="{P("ink")}">{solved_all}</text>'
+        f'<text x="{cx}" y="{cy + 23}" font-family="{MONO}" font-size="10" letter-spacing="0.8" fill="{P("muted")}">SOLVED</text>'
+        f'</g>'
     )
 
-    bx = 232.0
-    bar_w = 186.0
-    count_x = bx + 78 + bar_w + 94
-    y = 62.0
-    for i, name in enumerate(order):
-        s_count = solved.get(name, 0)
-        t_count = totals.get(name, 1)
-        frac = s_count / max(t_count, 1)
+    bx = 216.0
+    bar_x = bx + 78.0
+    bar_w = 184.0
+    num_x = bar_x + bar_w + 48.0
+    den_x = num_x + 7.0
+    y = 82.0
+    for name in order:
+        s_val = solved.get(name, 0)
+        t_val = max(totals.get(name, 1), 1)
+        frac = s_val / t_val
         parts.append(
-            f'<g{cls("f", 0.3 + i * 0.15)}>'
-            f'<circle cx="{bx + 5}" cy="{y - 4}" r="5" fill="{LC[name]}"/>'
-            f'<text x="{bx + 18}" y="{y}" font-size="13" font-weight="600" fill="{DIM}">{name}</text>'
-            f'<text x="{count_x}" y="{y}" font-size="13" font-weight="600" fill="{INK}" text-anchor="end">{s_count} / {t_count}</text>'
-            f"</g>"
-        )
-        parts.append(
-            f'<rect x="{bx + 78}" y="{y - 12}" width="{bar_w}" height="10" rx="5" fill="{TRACK}"/>'
-            f'<rect x="{bx + 78}" y="{y - 12}" width="{max(bar_w * frac, 10):.1f}" height="10" rx="5" '
-            f'fill="{LC[name]}"{cls("b", 0.35 + i * 0.15)}/>'
+            f'<rect x="{bx}" y="{y - 8}" width="7" height="7" rx="1.5" fill="{LC[name]}"/>'
+            f'<text x="{bx + 15}" y="{y}" font-family="{SANS}" font-size="12.5" font-weight="600" fill="{P("ink")}">{name}</text>'
+            f'<rect x="{bar_x}" y="{y - 8}" width="{bar_w}" height="6" rx="2" fill="{P("track")}"/>'
+            f'<rect x="{bar_x}" y="{y - 8}" width="{max(bar_w * frac, 8):.1f}" height="6" rx="2" fill="{LC[name]}"/>'
+            f'<text x="{num_x}" y="{y}" text-anchor="end" font-family="{MONO}" font-size="12" font-weight="700" fill="{P("ink")}">{s_val}</text>'
+            f'<text x="{den_x}" y="{y}" text-anchor="start" font-family="{MONO}" font-size="11.5" fill="{P("muted")}">/ {t_val}</text>'
         )
         y += 42
 
-    rx = count_x + 32
-    parts.append(
-        f'<line x1="{rx - 18}" y1="34" x2="{rx - 18}" y2="{h - 34}" stroke="{BORDER}" stroke-width="1"/>'
-    )
-    parts.append(
-        f'<g{cls("f", 0.55)}>'
-        f'<text x="{rx}" y="72" font-size="34" font-weight="bold" fill="{ACCENT}">{streak}</text>'
-        f'<text x="{rx}" y="94" font-size="13" font-weight="600" fill="{DIM}">day max streak</text>'
-    )
+    rx = 636.0
     badge_label = pick_badge_label(d)
-    bw = 9.0 * len(badge_label) + 24
+    bw = round(len(badge_label) * 7.2 + 22)
+    parts.append(f'<line x1="{rx - 22}" y1="52" x2="{rx - 22}" y2="{h - 22}" stroke="{P("rule")}" stroke-width="1"/>')
     parts.append(
-        f'<rect x="{rx}" y="112" width="{bw}" height="26" rx="13" fill="none" stroke="{ACCENT}" stroke-width="1.2"/>'
-        f'<text x="{rx + bw / 2}" y="{129}" font-size="12" font-weight="bold" fill="{ACCENT}" text-anchor="middle">{escape(badge_label)}</text>'
-        f'<text x="{rx}" y="{166}" font-size="11" font-weight="500" fill="{DIM}">rank #{ranking:,} &#183; {active_days} active days</text>'
-        f"</g>"
+        f'<text x="{rx}" y="94" font-family="{MONO}" font-size="34" font-weight="700" fill="{P("champ_hi")}">{streak}</text>'
+        f'<text x="{rx}" y="114" font-family="{MONO}" font-size="10.5" letter-spacing="0.5" fill="{P("muted")}">DAY MAX STREAK</text>'
+        f'<rect x="{rx}" y="130" width="{bw}" height="24" rx="3" fill="{P("champ_bg")}" stroke="{P("champ_lo")}" stroke-width="1"/>'
+        f'<text x="{rx + bw / 2:.1f}" y="146" text-anchor="middle" font-family="{MONO}" font-size="11" '
+        f'font-weight="600" fill="{P("champ_hi")}">{escape(badge_label)}</text>'
+        f'<text x="{rx}" y="180" font-family="{MONO}" font-size="11" fill="{P("muted")}">'
+        f'Rank #{ranking:,}  ·  {active_days} active days</text>'
     )
-    parts.append(
-        f'<text x="{w - 20}" y="{h - 14}" font-size="11" fill="{DIM}" text-anchor="end">leetcode.com/u/{escape(d["username"])}</text>'
-    )
-    parts.append("</g></svg>")
+    parts.append(close_svg())
     return "\n".join(parts)
 
 
 def render_badges_svg(d: dict, static: bool = False) -> str:
     w = 860
+    username = str(d.get("username", "soumya-chk101"))
 
-    def sort_key(b: dict) -> tuple:
-        rank = {"Knight": 0, "Guardian": 0, "Annual Badge": 1, "Daily Coding Challenge": 2}
-        return (rank.get(b.get("name"), 3), b.get("creationDate", ""))
+    def short_title(badge: dict) -> str:
+        dn = str(badge.get("displayName", badge.get("name", "Badge"))).strip()
+        dn = dn.replace(" Badge 2026", " 2026").replace(" Badge 2025", " 2025")
+        dn = dn.replace(" LeetCoding Challenge", " Challenge")
+        if dn.endswith(" Badge"):
+            dn = dn[:-6]
+        return dn[:22]
 
-    badges = sorted(d.get("badges", []), key=sort_key)
+    def category_tag(badge: dict) -> tuple[str, str]:
+        name = str(badge.get("name", "")).lower()
+        if "annual" in name:
+            return ("ANNUAL", P("champagne"))
+        if "quest" in name:
+            return ("QUEST", P("steel_hi"))
+        return ("DAILY", P("muted"))
+
+    def sort_key(b: dict) -> tuple[int, str]:
+        name = str(b.get("name", "")).lower()
+        prio = 0 if "annual" in name else (1 if "quest" in name else 2)
+        return (prio, "".join(chr(255 - ord(c)) for c in str(b.get("creationDate", ""))))
+
     dedup = []
     seen = set()
-    for b in badges:
-        disp = b.get("displayName", "")
+    for b in sorted(d.get("badges", []), key=sort_key):
+        disp = b.get("displayName", b.get("name", ""))
         if disp not in seen:
             seen.add(disp)
             dedup.append(b)
-    badges = dedup or badges
+    badges = dedup
 
-    n = len(badges)
-    if n <= 8:
-        rows = [badges] if badges else []
-        h = 168
-        icon_sz = 58 if n >= 7 else 64
-        name_fs = 10.5 if n >= 8 else (11.5 if n == 7 else 13.0)
-        date_fs = 9.0 if n >= 8 else (10.0 if n == 7 else 11.5)
-    else:
-        mid = (n + 1) // 2
-        rows = [badges[:mid], badges[mid:]]
-        h = 290
-        per_row = max(len(r) for r in rows)
-        icon_sz = 54 if per_row >= 6 else 60
-        name_fs = 11.0 if per_row >= 6 else 12.0
-        date_fs = 9.5 if per_row >= 6 else 10.5
+    cols = 5
+    rows = max(1, (len(badges) + cols - 1) // cols)
+    gx, gy = 22.0, 48.0
+    gap = 12.0
+    tw = (w - 2 * gx - (cols - 1) * gap) / cols
+    th = 116.0
+    footer_h = 40.0
+    h = int(round(gy + rows * th + (rows - 1) * gap + footer_h))
 
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">',
-        f'<rect width="100%" height="100%" rx="8" fill="{BG}" stroke="{BORDER}" stroke-width="1.2"/>',
+        open_svg(w, h, f"LeetCode Medals and Milestones: @{username}"),
+        chassis_rect(w, h, rx=6),
+        plate_header(w, "LEETCODE MEDALS // MILESTONES", f"{len(badges)} EARNED  //  @{username.upper()}", accent=P("champagne")),
+        corner_ticks(w, h),
     ]
-    if not static:
+
+    if not badges:
         parts.append(
-            f"<style>{CRISP_CSS}.f{{opacity:0;animation:fi .5s ease-out forwards}}@keyframes fi{{to{{opacity:1}}}}</style>"
+            f'<text x="{w / 2}" y="{h / 2}" text-anchor="middle" font-family="{MONO}" '
+            f'font-size="11" fill="{P("muted")}">NO BADGES RECORDED YET</text>'
         )
     else:
-        parts.append(f"<style>{CRISP_CSS}</style>")
+        for idx, badge in enumerate(badges):
+            r = idx // cols
+            c = idx % cols
+            tx = gx + c * (tw + gap)
+            ty = gy + r * (th + gap)
+            cat_label, cat_color = category_tag(badge)
+            title = short_title(badge)
+            cdate = str(badge.get("creationDate", ""))
+            is_annual = cat_label == "ANNUAL"
+            tile_stroke = P("champ_lo") if is_annual else P("rule")
 
-    parts.append(f'<g font-family="{FONT}" text-anchor="middle">')
-    if not rows:
-        parts.append(f'<text x="{w / 2}" y="{h / 2}" font-size="13" fill="{DIM}">No badges earned yet</text>')
-    idx = 0
-    for r_i, row in enumerate(rows):
-        y_top = 24 + r_i * 124
-        slot = (w - 40) / len(row)
-        for c_i, b in enumerate(row):
-            cx = 20 + slot * c_i + slot / 2
-            b64 = fetch_icon_b64(b.get("icon", ""))
-            anim = "" if static else f' class="f" style="animation-delay:{0.15 + idx * 0.12:.2f}s"'
-            short_name = (
-                b.get("displayName", "").replace(" Badge", "").replace(" LeetCoding Challenge", "")
+            parts.append(
+                f'<rect x="{tx:.1f}" y="{ty:.1f}" width="{tw:.1f}" height="{th:.1f}" '
+                f'rx="5" fill="{P("surface")}" stroke="{tile_stroke}" stroke-width="1"/>'
+                f'<text x="{tx + 10:.1f}" y="{ty + 17:.1f}" font-family="{MONO}" '
+                f'font-size="8" font-weight="600" letter-spacing="0.8" fill="{cat_color}">{cat_label}</text>'
+                f'<text x="{tx + tw - 10:.1f}" y="{ty + 17:.1f}" text-anchor="end" '
+                f'font-family="{MONO}" font-size="8" fill="{P("subtle")}">{escape(cdate)}</text>'
             )
-            parts.append(f"<g{anim}>")
+            cx = tx + tw / 2
+            cy = ty + 55.0
+            ring_col = P("champ_lo") if is_annual else P("rule_hi")
+            parts.append(
+                f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="28" fill="{P("well")}" stroke="{ring_col}" stroke-width="1"/>'
+            )
+            b64 = fetch_icon_b64(str(badge.get("icon", ""))) if badge.get("icon") else ""
             if b64:
                 parts.append(
-                    f'<image x="{cx - icon_sz / 2:.0f}" y="{y_top}" width="{icon_sz}" height="{icon_sz}" '
-                    f'style="image-rendering:-webkit-optimize-contrast;image-rendering:high-quality;" '
-                    f'href="data:image/png;base64,{b64}"/>'
+                    f'<image data-date="{escape(cdate)}" x="{cx - 22:.1f}" y="{cy - 22:.1f}" '
+                    f'width="44" height="44" href="data:image/png;base64,{b64}" preserveAspectRatio="xMidYMid meet"/>'
                 )
-            label_y = y_top + icon_sz + 28
-            date_y = label_y + 18
+            else:
+                monogram = "".join(ch for ch in title.upper() if ch.isalnum())[:3] or "LC"
+                parts.append(
+                    f'<text x="{cx:.1f}" y="{cy + 4:.1f}" text-anchor="middle" '
+                    f'font-family="{MONO}" font-size="13" font-weight="700" fill="{cat_color}">{escape(monogram)}</text>'
+                )
             parts.append(
-                f'<text x="{cx:.0f}" y="{label_y}" font-size="{name_fs}" font-weight="600" fill="{INK}">{escape(short_name)}</text>'
-                f'<text x="{cx:.0f}" y="{date_y}" font-size="{date_fs}" font-weight="500" fill="{DIM}">{escape(b.get("creationDate", ""))}</text>'
-                f"</g>"
+                f'<text x="{cx:.1f}" y="{ty + 101:.1f}" text-anchor="middle" '
+                f'font-family="{SANS}" font-size="10.5" font-weight="600" fill="{P("ink")}">{escape(title)}</text>'
             )
-            idx += 1
 
-    parts.append(
-        f'<text x="{w - 20}" y="{h - 14}" font-size="11" fill="{DIM}" text-anchor="end">leetcode.com/u/{escape(d["username"])}</text>'
-    )
-    parts.append("</g></svg>")
+    sep_y = h - 30
+    parts.append(f'<line x1="22" y1="{sep_y}" x2="{w - 22}" y2="{sep_y}" stroke="{P("rule")}" stroke-width="1"/>')
+    parts.append(f'<text x="22" y="{h - 12}" font-family="{MONO}" font-size="9" fill="{P("subtle")}">LEETCODE.COM/U/{escape(username).upper()}</text>')
+    parts.append(f'<text x="{w - 22}" y="{h - 12}" text-anchor="end" font-family="{MONO}" font-size="9" fill="{P("subtle")}">ANNUAL // CHALLENGE // QUEST LEDGER</text>')
+    parts.append(close_svg())
     return "\n".join(parts)
 
 
-def render_streak_svg(d: dict, static: bool = False) -> str:
-    w, h, r = 860, 170, 46.0
-    cal = d.get("calendar", {})
-    active_days = cal.get("active_days", 0)
-    max_streak = cal.get("max_streak", 0)
-    solved = d.get("solved", {})
-    hard = solved.get("Hard", 0)
-    med = solved.get("Medium", 0)
-    solved_all = solved.get("All", solved.get("Easy", 0) + med + hard)
-
-    left = (str(active_days), "total active days", "on leetcode")
-    center = (str(max_streak), "day max streak", "consistent problem solving")
-    right = (str(solved_all), "problems solved", f"{hard} hard &#183; {med} med")
-
+def _render_streak_instrument(
+    hdr_left: str,
+    hdr_right: str,
+    left: tuple[str, str, str],
+    center: tuple[str, str, str],
+    right: tuple[str, str, str],
+    accent: str,
+    accent_hi: str,
+    static: bool,
+) -> str:
+    w, h, r = 860, 188, 40.0
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">',
-        f'<rect width="100%" height="100%" rx="8" fill="{BG}" stroke="{BORDER}" stroke-width="1.2"/>',
+        open_svg(w, h, f"{hdr_left}: {center[0]} {center[1]}"),
+        chassis_rect(w, h, rx=6),
+        plate_header(w, hdr_left, hdr_right, accent=accent),
     ]
-    if not static:
+    for cx_col, (val, lbl, sub) in ((144.0, left), (w - 144.0, right)):
         parts.append(
-            f"<style>{CRISP_CSS}.f{{opacity:0;animation:fi .6s ease-out forwards}}@keyframes fi{{to{{opacity:1}}}}</style>"
+            f'<g text-anchor="middle">'
+            f'<text x="{cx_col}" y="102" font-family="{MONO}" font-size="30" font-weight="700" fill="{P("ink")}">{escape(val)}</text>'
+            f'<text x="{cx_col}" y="126" font-family="{MONO}" font-size="10.5" font-weight="600" letter-spacing="0.6" fill="{P("muted")}">{escape(lbl.upper())}</text>'
+            f'<text x="{cx_col}" y="145" font-family="{MONO}" font-size="10.5" fill="{P("subtle")}">{escape(sub)}</text>'
+            f'</g>'
         )
-    else:
-        parts.append(f"<style>{CRISP_CSS}</style>")
+    for x in (290, w - 290):
+        parts.append(f'<line x1="{x}" y1="50" x2="{x}" y2="{h - 18}" stroke="{P("rule")}" stroke-width="1"/>')
 
-    def fade(delay: float) -> str:
-        return "" if static else f' class="f" style="animation-delay:{delay:.2f}s"'
+    cx, cy = w / 2, 98.0
+    circ = 2 * math.pi * r
+    parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r + 6:.1f}" fill="none" stroke="{P("rule")}" stroke-width="0.8"/>')
+    for deg in (0, 90, 180, 270):
+        rad = math.radians(deg)
+        x1, y1 = cx + (r + 4) * math.cos(rad), cy + (r + 4) * math.sin(rad)
+        x2, y2 = cx + (r + 9) * math.cos(rad), cy + (r + 9) * math.sin(rad)
+        parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{P("rule_hi")}" stroke-width="1"/>')
+    parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{P("track")}" stroke-width="3.5"/>')
 
-    parts.append(f'<g font-family="{FONT}">')
-
-    for cx, (val, lbl, sub), delay in (
-        (150.0, left, 0.15),
-        (w - 150.0, right, 0.35),
-    ):
-        parts.append(
-            f'<g text-anchor="middle"{fade(delay)}>'
-            f'<text x="{cx}" y="76" font-size="32" font-weight="bold" fill="{INK}">{val}</text>'
-            f'<text x="{cx}" y="100" font-size="13" font-weight="600" fill="{DIM}">{lbl}</text>'
-            f'<text x="{cx}" y="120" font-size="12" font-weight="500" fill="{DIM}">{sub}</text>'
-            f"</g>"
-        )
-
-    for x in (300, w - 300):
-        parts.append(f'<line x1="{x}" y1="30" x2="{x}" y2="{h - 30}" stroke="{BORDER}" stroke-width="1"/>')
-
-    cx, cy = w / 2, h / 2 - 8
-    circumference = 2 * math.pi * r
     ring = (
-        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{ACCENT}" '
-        f'stroke-width="3" stroke-linecap="round" transform="rotate(-90 {cx} {cy})"'
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{accent}" '
+        f'stroke-width="3.5" stroke-linecap="butt" transform="rotate(-90 {cx} {cy})"'
     )
     if static:
         parts.append(ring + "/>")
     else:
         parts.append(
-            ring + f' stroke-dasharray="{circumference:.1f}" stroke-dashoffset="{circumference:.1f}">'
-            f'<animate attributeName="stroke-dashoffset" from="{circumference:.1f}" to="0" '
-            f'begin="0.2s" dur="1.1s" fill="freeze"/></circle>'
+            ring + f' stroke-dasharray="{circ:.1f}" stroke-dashoffset="0">'
+            f'<animate attributeName="stroke-dashoffset" from="{circ:.1f}" to="0" '
+            f'begin="0.1s" dur="0.9s" fill="freeze"/></circle>'
         )
 
     v, l, s = center
     parts.append(
-        f'<g text-anchor="middle"{fade(0.5)}>'
-        f'<text x="{cx}" y="{cy + 10}" font-size="36" font-weight="bold" fill="{ACCENT}">{v}</text>'
-        f'<text x="{cx}" y="{cy + r + 24}" font-size="13" font-weight="600" fill="{DIM}">{l}</text>'
-        f'<text x="{cx}" y="{cy + r + 42}" font-size="12" font-weight="500" fill="{DIM}">{s}</text>'
-        f"</g>"
+        f'<g text-anchor="middle">'
+        f'<text x="{cx}" y="{cy + 10}" font-family="{MONO}" font-size="30" font-weight="700" fill="{accent_hi}">{escape(v)}</text>'
+        f'<text x="{cx}" y="{cy + r + 21}" font-family="{MONO}" font-size="10.5" font-weight="600" letter-spacing="0.6" fill="{P("muted")}">{escape(l.upper())}</text>'
+        f'<text x="{cx}" y="{cy + r + 38}" font-family="{MONO}" font-size="10.5" fill="{P("subtle")}">{escape(s)}</text>'
+        f'</g>'
     )
-    parts.append("</g></svg>")
+    parts.append(close_svg())
     return "\n".join(parts)
 
 
-GH_PALETTE = ["#14141b", "#3a2f1a", "#5c4620", "#8a6a2e", "#d8a63f", "#f2d489"]
-GH_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-GH_CELL = 13.0
-GH_GAP = 3.0
-GH_STEP = GH_CELL + GH_GAP
-GH_PAD = 16.0
-GH_LABEL_H = 20.0
-GH_FOOTER_H = 34.0
-GH_DELAY = 0.015
-GH_DUR = 0.4
+def render_streak_svg(d: dict, static: bool = False) -> str:
+    cal = d.get("calendar") or {}
+    solved = d.get("solved") or {}
+    username = d.get("username", "soumya-chk101")
+    return _render_streak_instrument(
+        "LEETCODE CADENCE",
+        f"leetcode.com/u/{username}",
+        (str(cal.get("active_days", 0)), "total active days", "on leetcode"),
+        (str(cal.get("max_streak", 0)), "day max streak", "consistent problem solving"),
+        (str(solved.get("All", 0)), "problems solved", f"{solved.get('Hard', 0)} hard · {solved.get('Medium', 0)} med"),
+        P("champagne"),
+        P("champ_hi"),
+        static,
+    )
+
+
 GH_DATA_CACHE = {}  # username -> (timestamp, data)
 
 
@@ -691,603 +802,305 @@ def fetch_github_contributions(username: str = "soumyachk101") -> dict:
         raise
 
 
+def _percentile_tiers(days: list[dict]) -> list[int]:
+    nz = sorted(int(d.get("count", 0)) for d in days if int(d.get("count", 0)) > 0)
+    if len(nz) < 12:
+        return [max(0, min(4, int(d.get("level", 0)))) for d in days]
+    t2 = nz[int(len(nz) * 0.30)]
+    t3 = nz[int(len(nz) * 0.65)]
+    t4 = nz[int(len(nz) * 0.90)]
+    out: list[int] = []
+    for d in days:
+        c = int(d.get("count", 0))
+        if c <= 0:
+            out.append(0)
+        elif c <= t2:
+            out.append(1)
+        elif c <= t3:
+            out.append(2)
+        elif c <= t4:
+            out.append(3)
+        else:
+            out.append(4)
+    return out
+
+
 def render_github_heatmap_svg(data: dict, static: bool = False) -> str:
     days = data.get("days", [])
     if not days:
-        return f'<svg xmlns="http://www.w3.org/2000/svg" width="860" height="170"><text x="20" y="50" fill="{DIM}">No GitHub data</text></svg>'
+        return f'<svg xmlns="http://www.w3.org/2000/svg" width="860" height="170"><text x="20" y="50" fill="{P("muted")}">No GitHub data</text></svg>'
 
-    best_date = data["best_day"]["date"]
+    w, h = 860, 358
+    total = int(data.get("total", sum(int(d.get("count", 0)) for d in days)))
+    best = data.get("best_day") or {}
+    best_date = str(best.get("date", ""))
+    best_count = int(best.get("count", 0))
+    cur_streak = int(data.get("current_streak", 0))
+    fetched = str(data.get("fetched", ""))
+    active_days = sum(1 for d in days if int(d.get("count", 0)) > 0)
+    mean_day = total / max(1, len(days))
 
-    def dow(iso: str) -> int:
-        return (date.fromisoformat(iso).weekday() + 1) % 7  # Sun=0
+    first_dt = date.fromisoformat(days[0]["date"])
+    last_dt = date.fromisoformat(days[-1]["date"])
+    grid_start = first_dt - timedelta(days=(first_dt.weekday() + 1) % 7)
+    cols = ((last_dt - grid_start).days // 7) + 1
 
-    weeks: list[list[dict]] = [[]]
-    for d in days:
-        if dow(d["date"]) == 0 and weeks[-1]:
-            weeks.append([])
-        weeks[-1].append(d)
+    day_tiers = _percentile_tiers(days)
+    weekly_totals = [0] * cols
+    week_month_label: dict[int, str] = {}
+    prev_month = None
+    cells: list[tuple[int, int, int, int, str]] = []
 
-    n_weeks = len(weeks)
-    grid_w = n_weeks * GH_STEP - GH_GAP
-    grid_h = 7 * GH_STEP - GH_GAP
-    width = round(grid_w + 2 * GH_PAD)
-    height = round(GH_LABEL_H + grid_h + GH_FOOTER_H + 2 * GH_PAD - 6)
+    for d, tier in zip(days, day_tiers):
+        cur = date.fromisoformat(d["date"])
+        col = (cur - grid_start).days // 7
+        row = (cur.weekday() + 1) % 7
+        if 0 <= col < cols:
+            cnt = int(d.get("count", 0))
+            weekly_totals[col] += cnt
+            cells.append((col, row, tier, cnt, d["date"]))
+            if row == 0 and cur.month != prev_month and cur.day <= 14:
+                week_month_label[col] = MONTH_NAMES[cur.month - 1]
+                prev_month = cur.month
+            elif prev_month is None and col == 0:
+                prev_month = cur.month
 
+    best_week = max(range(cols), key=lambda i: weekly_totals[i]) if cols else 0
+    max_week_val = max(weekly_totals) if weekly_totals else 1
+    med_week = sorted(weekly_totals)[len(weekly_totals) // 2] if weekly_totals else 0
+
+    vel_def = (
+        '  <linearGradient id="velFill" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="{P("sage")}" stop-opacity="0.30"/>'
+        f'<stop offset="100%" stop-color="{P("sage")}" stop-opacity="0.02"/>'
+        "</linearGradient>\n"
+    )
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
-        f'height="{height}" viewBox="0 0 {width} {height}" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">',
-        f'<rect width="100%" height="100%" rx="8" fill="{BG}" '
-        f'stroke="{BORDER}" stroke-width="1.2"/>',
+        open_svg(w, h, f"GitHub Contribution Matrix: {total:,} contributions", extra_defs=vel_def),
+        chassis_rect(w, h, rx=6),
+        plate_header(w, "GITHUB CONTRIBUTION MATRIX", f"{total:,} COMMITS  //  {cols} WEEKS", accent=P("sage")),
+        corner_ticks(w, h),
     ]
 
-    if not static:
+    lx, ly, lw, lh = 22, 46, w - 44, 54
+    parts.append(f'<rect x="{lx}" y="{ly}" width="{lw}" height="{lh}" rx="4" fill="{P("well")}" stroke="{P("rule")}" stroke-width="1"/>')
+    kpis = [
+        ("ANNUAL COMMITS", f"{total:,}", P("ink"), f"{len(days)}d window"),
+        ("PEAK OUTPUT", f"{best_count:,}", P("champ_hi"), best_date if best_date else "single day"),
+        ("CURRENT STREAK", f"{cur_streak}d", P("sage_hi"), "continuous daily"),
+        ("DAILY MEAN", f"{mean_day:.1f}", P("steel_hi"), f"{active_days} active days"),
+    ]
+    cell_w = lw / 4
+    for idx, (label, val, col_hex, sub) in enumerate(kpis):
+        cx_k = lx + idx * cell_w
+        if idx > 0:
+            parts.append(f'<line x1="{cx_k:.1f}" y1="{ly + 9}" x2="{cx_k:.1f}" y2="{ly + lh - 9}" stroke="{P("rule")}" stroke-width="1"/>')
+        tx = cx_k + 16
         parts.append(
-            f"<style>{CRISP_CSS}"
-            ".c{opacity:0;animation:pop " + f"{GH_DUR}s" + " ease-out forwards}"
-            "@keyframes pop{from{opacity:0;transform:translateY(-6px)}"
-            "to{opacity:1;transform:none}}"
-            "</style>"
+            f'<text x="{tx:.1f}" y="{ly + 18}" font-family="{MONO}" font-size="8.5" letter-spacing="1.0" fill="{P("subtle")}">{label}</text>'
+            f'<text x="{tx:.1f}" y="{ly + 41}" font-family="{MONO}" font-size="18" font-weight="700" fill="{col_hex}">{escape(val)}</text>'
+            f'<text x="{cx_k + cell_w - 14:.1f}" y="{ly + 40}" text-anchor="end" font-family="{MONO}" font-size="8.5" fill="{P("muted")}">{escape(sub)}</text>'
         )
-    else:
-        parts.append(f"<style>{CRISP_CSS}</style>")
 
-    # Month labels
+    gx = 48.0
+    gw = w - 22 - gx
+    step = gw / max(1, cols)
+    sq = min(11.6, step - 3.0)
+    grid_y = 204.0
+    row_step = 15.2
+
+    label_y = 120.0
+    vel_top = 136.0
+    vel_bot = 178.0
+    vel_h = vel_bot - vel_top
+
+    parts.append(f'<text x="22" y="{label_y:.0f}" font-family="{MONO}" font-size="8.5" letter-spacing="1.0" fill="{P("subtle")}">WEEKLY VELOCITY  ·  SQRT SCALE</text>')
+    parts.append(f'<text x="{w - 22}" y="{label_y:.0f}" text-anchor="end" font-family="{MONO}" font-size="8.5" fill="{P("champagne")}">MEDIAN {med_week}/WK  ·  PEAK {weekly_totals[best_week]:,}</text>')
     parts.append(
-        f'<g font-family="{FONT}" font-size="11" font-weight="500" fill="{DIM}">'
+        f'<line x1="{gx:.1f}" y1="{vel_top:.1f}" x2="{gx + gw:.1f}" y2="{vel_top:.1f}" stroke="{P("rule")}" stroke-opacity="0.55" stroke-dasharray="2 4" stroke-width="0.8"/>'
+        f'<line x1="{gx:.1f}" y1="{vel_top + vel_h * 0.5:.1f}" x2="{gx + gw:.1f}" y2="{vel_top + vel_h * 0.5:.1f}" stroke="{P("rule")}" stroke-dasharray="2 3" stroke-width="0.8"/>'
+        f'<line x1="{gx:.1f}" y1="{vel_bot:.1f}" x2="{gx + gw:.1f}" y2="{vel_bot:.1f}" stroke="{P("rule")}" stroke-width="1"/>'
     )
-    last_label_col = -4
-    prev_month = None
-    for w, col in enumerate(weeks):
-        m = date.fromisoformat(col[0]["date"]).month
-        if m != prev_month and w - last_label_col >= 3 and w < n_weeks - 2:
-            x = GH_PAD + w * GH_STEP
-            parts.append(
-                f'<text x="{x:.0f}" y="{GH_PAD + 9:.0f}">{GH_MONTHS[m - 1]}</text>'
-            )
-            last_label_col = w
-        prev_month = m
-    parts.append("</g>")
 
-    # Day cells
-    top = GH_PAD + GH_LABEL_H
-    parts.append("<g>")
-    for w, col in enumerate(weeks):
-        for d in col:
-            r = dow(d["date"])
-            x = GH_PAD + w * GH_STEP
-            y = top + r * GH_STEP
-            color = (GH_PALETTE[5] if d["date"] == best_date
-                     else GH_PALETTE[min(d["level"], 4)])
-            attrs = ""
-            if not static:
-                attrs = (f' class="c" '
-                         f'style="animation-delay:{(w + r) * GH_DELAY:.3f}s"')
-            parts.append(
-                f'<rect x="{x:.0f}" y="{y:.0f}" width="{GH_CELL:.0f}" '
-                f'height="{GH_CELL:.0f}" rx="3" fill="{color}"{attrs}>'
-                f'<title>{d["count"]} on {d["date"]}</title></rect>'
-            )
-    parts.append("</g>")
+    pts = []
+    for c in range(cols):
+        px = gx + c * step + sq / 2
+        lin_ratio = weekly_totals[c] / max(1, max_week_val)
+        ratio = lin_ratio ** 0.52 if lin_ratio > 0 else 0.0
+        py = vel_bot - ratio * (vel_h - 3)
+        pts.append((px, py))
 
-    # Footer
-    fy = top + grid_h + 21
-    stats = f'{data["total"]:,} contributions in the last year &#183; {data["current_streak"]} day current streak'
-    parts.append(
-        f'<text x="{GH_PAD:.0f}" y="{fy:.0f}" font-family="{FONT}" '
-        f'font-size="12" font-weight="500" fill="{DIM}">{stats}</text>'
-    )
-    legend = [f'<g font-family="{FONT}" font-size="12" font-weight="500" fill="{DIM}">']
-    lx = width - GH_PAD - 5 * (GH_CELL + 3) - 66
-    legend.append(f'<text x="{lx:.0f}" y="{fy:.0f}">less</text>')
-    for i in range(5):
-        legend.append(
-            f'<rect x="{lx + 30 + i * (GH_CELL + 3):.0f}" y="{fy - 10:.0f}" '
-            f'width="{GH_CELL:.0f}" height="{GH_CELL:.0f}" rx="3" '
-            f'fill="{GH_PALETTE[i]}"/>'
-        )
-    legend.append(
-        f'<text x="{lx + 30 + 5 * (GH_CELL + 3) + 4:.0f}" y="{fy:.0f}">more</text>'
-    )
-    legend.append("</g>")
-    parts.extend(legend)
+    if len(pts) >= 2:
+        line_d = "M " + " L ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+        area_d = f"M {pts[0][0]:.1f},{vel_bot:.1f} " + " ".join(f"L {x:.1f},{y:.1f}" for x, y in pts) + f" L {pts[-1][0]:.1f},{vel_bot:.1f} Z"
+        parts.append(f'<path d="{area_d}" fill="url(#velFill)"/>')
+        parts.append(f'<path d="{line_d}" fill="none" stroke="{P("sage_hi")}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>')
+        pk_x, pk_y = pts[best_week]
+        parts.append(f'<circle cx="{pk_x:.1f}" cy="{pk_y:.1f}" r="3.4" fill="{P("champ_hi")}" stroke="{P("chassis")}" stroke-width="1.4"/>')
 
-    parts.append("</svg>")
+    for c, mlabel in week_month_label.items():
+        mx = gx + c * step
+        parts.append(f'<text x="{mx:.1f}" y="{grid_y - 7:.1f}" font-family="{MONO}" font-size="8.8" fill="{P("muted")}">{mlabel}</text>')
+
+    for row_idx, dlabel in ((1, "M"), (3, "W"), (5, "F")):
+        dy = grid_y + row_idx * row_step + sq * 0.78
+        parts.append(f'<text x="22" y="{dy:.1f}" font-family="{MONO}" font-size="8.8" fill="{P("subtle")}">{dlabel}</text>')
+
+    for col, row, lvl, _cnt, dstr in cells:
+        cx_cell = gx + col * step
+        cy_cell = grid_y + row * row_step
+        fill = LEVEL_COLORS[lvl]
+        is_best = dstr == best_date and best_date != ""
+        if is_best:
+            stroke, sw = P("champ_hi"), "1.3"
+        elif lvl == 0:
+            stroke, sw = P("rule"), "0.7"
+        else:
+            stroke, sw = "none", "0"
+        stroke_attr = f' stroke="{stroke}" stroke-width="{sw}"' if stroke != "none" else ""
+        parts.append(f'<rect x="{cx_cell:.1f}" y="{cy_cell:.1f}" width="{sq:.1f}" height="{sq:.1f}" rx="2.2" fill="{fill}"{stroke_attr}/>')
+
+    foot_y = h - 18
+    parts.append(f'<line x1="22" y1="{h - 37}" x2="{w - 22}" y2="{h - 37}" stroke="{P("rule")}" stroke-width="1"/>')
+    parts.append(f'<text x="22" y="{foot_y}" font-family="{MONO}" font-size="9" fill="{P("subtle")}">SYNCED {escape(fetched)}  //  {active_days}/{len(days)} DAYS ACTIVE  //  PERCENTILE SCALE</text>')
+
+    sw_size, sw_gap, rx_end = 10, 4, w - 22
+    parts.append(f'<text x="{rx_end}" y="{foot_y}" text-anchor="end" font-family="{MONO}" font-size="8.8" fill="{P("subtle")}">MORE</text>')
+    sw_start = rx_end - 36 - len(LEVEL_COLORS) * (sw_size + sw_gap)
+    parts.append(f'<text x="{sw_start - 8}" y="{foot_y}" text-anchor="end" font-family="{MONO}" font-size="8.8" fill="{P("subtle")}">LESS</text>')
+    for i, hex_c in enumerate(LEVEL_COLORS):
+        sx_leg = sw_start + i * (sw_size + sw_gap)
+        border = f' stroke="{P("rule")}" stroke-width="0.7"' if i == 0 else ""
+        parts.append(f'<rect x="{sx_leg:.1f}" y="{foot_y - 8.5:.1f}" width="{sw_size}" height="{sw_size}" rx="2" fill="{hex_c}"{border}/>')
+
+    parts.append(close_svg())
     return "\n".join(parts)
 
 
 def render_github_streak_svg(gh: dict, static: bool = False) -> str:
-    left = (f"{gh['total']:,}", "total contributions", "last 12 months")
-    center = (str(gh["current_streak"]), "day current streak", "daily active shipping")
-    right = (str(gh["longest_streak"]), "day longest streak", f"best day {gh['best_day']['count']} commits")
-
-    W = 860
-    H = 170
-    R = 46.0  # ring radius
-
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" '
-        f'viewBox="0 0 {W} {H}" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">',
-        f'<rect width="100%" height="100%" rx="8" fill="{BG}" '
-        f'stroke="{BORDER}" stroke-width="1.2"/>',
-    ]
-    if not static:
-        parts.append(
-            f"<style>{CRISP_CSS}.f{{opacity:0;animation:fi .6s ease-out forwards}}"
-            "@keyframes fi{to{opacity:1}}</style>"
-        )
-    else:
-        parts.append(f"<style>{CRISP_CSS}</style>")
-
-    def fade(delay: float) -> str:
-        return "" if static else (
-            f' class="f" style="animation-delay:{delay:.2f}s"'
-        )
-
-    parts.append(f'<g font-family="{FONT}">')
-
-    # Side columns
-    for cx, (value, label, sub), delay in (
-        (150.0, left, 0.15),
-        (W - 150.0, right, 0.35),
-    ):
-        parts.append(
-            f'<g text-anchor="middle"{fade(delay)}>'
-            f'<text x="{cx}" y="76" font-size="32" font-weight="bold" '
-            f'fill="{INK}">{value}</text>'
-            f'<text x="{cx}" y="100" font-size="13" font-weight="600" fill="{DIM}">{label}</text>'
-            f'<text x="{cx}" y="120" font-size="12" font-weight="500" fill="{DIM}">{sub}</text>'
-            f"</g>"
-        )
-
-    # Faint separators
-    for x in (300, W - 300):
-        parts.append(
-            f'<line x1="{x}" y1="30" x2="{x}" y2="{H - 30}" '
-            f'stroke="{BORDER}" stroke-width="1"/>'
-        )
-
-    # Center ring + stat
-    cx, cy = W / 2, H / 2 - 8
-    circumference = 2 * math.pi * R
-    ring = (
-        f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="none" '
-        f'stroke="{ACCENT}" stroke-width="3" stroke-linecap="round" '
-        f'transform="rotate(-90 {cx} {cy})"'
+    best_cnt = (gh.get("best_day") or {}).get("count", 0)
+    return _render_streak_instrument(
+        "GITHUB SHIPPING VELOCITY",
+        f"@{gh.get('username', 'soumyachk101')}",
+        (f"{gh.get('total', 0):,}", "total contributions", "last 12 months"),
+        (str(gh.get("current_streak", 0)), "day current streak", "daily active shipping"),
+        (str(gh.get("longest_streak", 0)), "day longest streak", f"best day {best_cnt} commits"),
+        P("sage"),
+        P("sage_hi"),
+        static,
     )
-    if static:
-        parts.append(ring + "/>")
-    else:
-        parts.append(
-            ring + f' stroke-dasharray="{circumference:.1f}" '
-            f'stroke-dashoffset="{circumference:.1f}">'
-            f'<animate attributeName="stroke-dashoffset" '
-            f'from="{circumference:.1f}" to="0" begin="0.2s" dur="1.1s" '
-            f'fill="freeze"/></circle>'
-        )
-    value, label, sub = center
-    parts.append(
-        f'<g text-anchor="middle"{fade(0.5)}>'
-        f'<text x="{cx}" y="{cy + 10}" font-size="36" font-weight="bold" '
-        f'fill="{ACCENT}">{value}</text>'
-        f'<text x="{cx}" y="{cy + R + 24}" font-size="13" font-weight="600" '
-        f'fill="{DIM}">{label}</text>'
-        f'<text x="{cx}" y="{cy + R + 42}" font-size="12" font-weight="500" '
-        f'fill="{DIM}">{sub}</text>'
-        f"</g>"
-    )
-
-    parts.append("</g></svg>")
-    return "\n".join(parts)
 
 
 def render_highlights_svg(gh: dict, lc: dict, static: bool = False) -> str:
-    gh_total = gh.get("total", 8000)
-    gh_streak = gh.get("current_streak", gh.get("longest_streak", 195))
+    w, h = 860, 290
+    gh_total = int(gh.get("total", 12354))
+    gh_streak = int(gh.get("current_streak", gh.get("longest_streak", 247)))
+    lc_solved = lc.get("solved") or {}
+    lc_hard = int(lc_solved.get("Hard", 89))
+    lc_all = int(lc_solved.get("All", sum(lc_solved.get(k, 0) for k in ("Easy", "Medium", "Hard")))) if lc_solved else 454
+    lc_streak = int((lc.get("calendar") or {}).get("max_streak", 180))
 
-    lc_solved = lc.get("solved", {})
-    lc_hard = lc_solved.get("Hard", 77)
-    lc_all = lc_solved.get("All", lc_solved.get("Easy", 0) + lc_solved.get("Medium", 0) + lc_hard) if lc_solved else 358
-    lc_streak = lc.get("calendar", {}).get("max_streak", 180)
-
-    items = [
-        (
-            "❯",
-            "#6b7f9c",
-            '<tspan fill="#6b7f9c" font-weight="bold">Ensembyte</tspan>'
-            '<tspan fill="#9a9488">: </tspan>'
-            '<tspan fill="#ece4d4">multi-agent client with </tspan>'
-            '<tspan fill="#d4606c" font-weight="600">Swift ∞ Hydra</tspan>'
-            '<tspan fill="#9a9488"> &amp; </tspan>'
-            '<tspan fill="#6b7f9c" font-weight="600">GPUI CRDT</tspan>'
-            '<tspan fill="#ece4d4"> engine</tspan>',
-        ),
-        (
-            "❯",
-            "#6b7f9c",
-            '<tspan fill="#6b7f9c" font-weight="bold">Orbit</tspan>'
-            '<tspan fill="#9a9488">: </tspan>'
-            '<tspan fill="#ece4d4">lightweight device engine driving </tspan>'
-            '<tspan fill="#c07a3a" font-weight="600">Claude Code</tspan>'
-            '<tspan fill="#9a9488">, </tspan>'
-            '<tspan fill="#6b7f9c" font-weight="600">Cursor</tspan>'
-            '<tspan fill="#9a9488"> &amp; </tspan>'
-            '<tspan fill="#6b7f9c" font-weight="600">Codex</tspan>',
-        ),
-        (
-            "❯",
-            "#6b7f9c",
-            '<tspan fill="#6b7f9c" font-weight="bold">SwarmAI</tspan>'
-            '<tspan fill="#9a9488">: </tspan>'
-            '<tspan fill="#ece4d4">hybrid </tspan>'
-            '<tspan fill="#c07a3a" font-weight="600">BM25</tspan>'
-            '<tspan fill="#9a9488"> + </tspan>'
-            '<tspan fill="#d8a63f" font-weight="600">dense n-gram</tspan>'
-            '<tspan fill="#ece4d4"> memory for </tspan>'
-            '<tspan fill="#d4606c" font-weight="600">parallel worktrees</tspan>',
-        ),
-        (
-            "❯",
-            "#6b7f9c",
-            '<tspan fill="#6b7f9c" font-weight="bold">VERCODE</tspan>'
-            '<tspan fill="#9a9488">: </tspan>'
-            '<tspan fill="#ece4d4">deterministic AI PR review · </tspan>'
-            '<tspan fill="#6b7f9c" font-weight="600">Semgrep &amp; ESLint</tspan>'
-            '<tspan fill="#9a9488"> + </tspan>'
-            '<tspan fill="#d4606c" font-weight="600">task-routed LLMs</tspan>',
-        ),
-        (
-            "❯",
-            "#d8a63f",
-            '<tspan fill="#d8a63f" font-weight="bold">Credow</tspan>'
-            '<tspan fill="#9a9488">: </tspan>'
-            '<tspan fill="#ece4d4">on-chain corporate credit on </tspan>'
-            '<tspan fill="#d4606c" font-weight="600">Algorand</tspan>'
-            '<tspan fill="#9a9488"> · </tspan>'
-            '<tspan fill="#b03a45" font-weight="600">x402 vault</tspan>'
-            '<tspan fill="#9a9488"> · </tspan>'
-            '<tspan fill="#f2d489" font-weight="bold">FusioniX&#x27;26 Joint Winner</tspan>',
-        ),
-        (
-            "❯",
-            "#d8a63f",
-            '<tspan fill="#f2d489" font-weight="bold">DrishtiNet</tspan>'
-            '<tspan fill="#9a9488">: </tspan>'
-            '<tspan fill="#ece4d4">attack-path graph risk engine · </tspan>'
-            '<tspan fill="#d8a63f" font-weight="bold">Google DeepMind × Cloud &#x27;26 Regional Finalist</tspan>',
-        ),
-        (
-            "★",
-            "#93a7c4",
-            '<tspan fill="#93a7c4" font-weight="bold">Events</tspan>'
-            '<tspan fill="#9a9488">: </tspan>'
-            '<tspan fill="#f2d489" font-weight="600">Google DeepMind × Cloud &#x27;26</tspan>'
-            '<tspan fill="#9a9488"> · </tspan>'
-            '<tspan fill="#ece4d4">ISRO BAH &#x27;26</tspan>'
-            '<tspan fill="#9a9488"> · </tspan>'
-            '<tspan fill="#d4606c" font-weight="600">Hacktoberfest &#x27;26</tspan>'
-            '<tspan fill="#9a9488"> · </tspan>'
-            '<tspan fill="#93a7c4" font-weight="600">SWOC S7</tspan>',
-        ),
-        (
-            "◈",
-            "#d8a63f",
-            '<tspan fill="#9a9488">Shipped </tspan>'
-            f'<tspan fill="#d8a63f" font-weight="bold">{gh_total:,}+</tspan>'
-            '<tspan fill="#ece4d4"> GitHub contributions with </tspan>'
-            f'<tspan fill="#d8a63f" font-weight="bold">{gh_streak}-day</tspan>'
-            '<tspan fill="#ece4d4"> continuous streak</tspan>',
-        ),
-        (
-            "◆",
-            "#c07a3a",
-            '<tspan fill="#c07a3a" font-weight="bold">LeetCode</tspan>'
-            '<tspan fill="#9a9488"> top tier: </tspan>'
-            f'<tspan fill="#d8a63f" font-weight="bold">{lc_all}</tspan>'
-            '<tspan fill="#ece4d4"> solved · </tspan>'
-            f'<tspan fill="#b03a45" font-weight="bold">{lc_hard} Hard</tspan>'
-            '<tspan fill="#ece4d4"> · </tspan>'
-            f'<tspan fill="#d8a63f" font-weight="bold">{lc_streak}-day</tspan>'
-            '<tspan fill="#ece4d4"> max streak</tspan>',
-        ),
-    ]
-
-    W = 860
-    TITLE = "soumyachk101@github: ~/highlights.txt"
-    FS = 13.0
-    LH = 30.0
-    PAD_X = 24.0
-    BAR_H = 34.0
-    STAGGER = 0.18
-    FADE = 0.45
-
-    num_lines = len(items) + 1
-    height = round(BAR_H + 16 + num_lines * LH + 14)
-
-    def anim(i: int) -> str:
-        if static:
-            return ""
-        begin = 0.18 + i * STAGGER
-        return (
-            f'<animate attributeName="opacity" from="0" to="1" '
-            f'begin="{begin:.2f}s" dur="{FADE}s" fill="freeze"/>'
-            f'<animateTransform attributeName="transform" type="translate" '
-            f'from="-8 0" to="0 0" begin="{begin:.2f}s" dur="{FADE}s" fill="freeze"/>'
-        )
-
-    op = "1" if static else "0"
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" '
-        f'height="{height}" viewBox="0 0 {W} {height}" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">',
-        f"<style>{CRISP_CSS}</style>",
-        "<defs>",
-        '  <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">',
-        '    <stop offset="0%" stop-color="#2a2a34"/>',
-        '    <stop offset="50%" stop-color="#b03a45" stop-opacity="0.7"/>',
-        '    <stop offset="100%" stop-color="#2a2a34"/>',
-        "  </linearGradient>",
-        '  <linearGradient id="barGrad" x1="0%" y1="0%" x2="100%" y2="0%">',
-        '    <stop offset="0%" stop-color="#14141b"/>',
-        '    <stop offset="100%" stop-color="#0a0a0f"/>',
-        "  </linearGradient>",
-        '  <radialGradient id="glow" cx="85%" cy="20%" r="50%">',
-        '    <stop offset="0%" stop-color="#d8a63f" stop-opacity="0.08"/>',
-        '    <stop offset="100%" stop-color="#0a0a0f" stop-opacity="0"/>',
-        "  </radialGradient>",
-        "</defs>",
-        f'<rect width="100%" height="100%" rx="9" fill="{BG}" '
-        'stroke="url(#borderGrad)" stroke-width="1.2"/>',
-        '<rect width="100%" height="100%" rx="9" fill="url(#glow)"/>',
-        f'<path d="M1 9 a8 8 0 0 1 8-8 h{W - 18} a8 8 0 0 1 8 8 '
-        f'v{BAR_H - 9} h-{W - 2} z" fill="url(#barGrad)"/>',
-        f'<line x1="1" y1="{BAR_H}" x2="{W - 1}" y2="{BAR_H}" '
-        f'stroke="{BORDER}" stroke-width="1"/>',
-        f'<circle cx="20" cy="{BAR_H / 2}" r="5" fill="#b03a45"/>',
-        f'<circle cx="38" cy="{BAR_H / 2}" r="5" fill="#d8a63f"/>',
-        f'<circle cx="56" cy="{BAR_H / 2}" r="5" fill="#6b7f9c"/>',
-        f'<text x="{W / 2}" y="{BAR_H / 2 + 4.5}" fill="{DIM}" '
-        f'font-family="{FONT}" font-size="12" '
-        f'text-anchor="middle">{escape(TITLE)}</text>',
-        '<g>',
-        f'<rect x="{W - 130}" y="8" width="112" height="18" rx="9" fill="#1c1c26" stroke="#b03a45" stroke-width="0.8"/>',
-        f'<circle cx="{W - 118}" cy="17" r="3.5" fill="#d8a63f">',
-        '  <animate attributeName="opacity" values="1;0.3;1" dur="2s" repeatCount="indefinite"/>' if not static else "",
-        '</circle>',
-        f'<text x="{W - 108}" y="20.5" fill="#d8a63f" font-family="{FONT}" font-size="9" font-weight="bold" letter-spacing="0.5">LIVE SYNC</text>',
-        '</g>',
-        f'<g font-family="{FONT}" font-size="{FS}">',
+        open_svg(w, h, "Engineering Highlights: Systems, Awards & Telemetry"),
+        chassis_rect(w, h, rx=6),
+        plate_header(w, "ENGINEERING HIGHLIGHTS", "SYSTEMS · AWARDS · TELEMETRY", h=34),
     ]
 
-    y = BAR_H + 16 + LH * 0.65
-    for i, (icon, icon_color, html_content) in enumerate(items):
+    systems = [
+        ("Ensembyte", "MULTI-AGENT CLIENT", P("champagne"), "Swift ∞ Hydra parallel heads", "GPUI + Loro CRDT across OS"),
+        ("Orbit", "DEVICE ENGINE", P("steel_hi"), "Lightweight orchestration runtime", "Drives Claude Code, Cursor & Codex"),
+        ("SwarmAI", "WORKTREE MEMORY", P("sage_hi"), "Hybrid BM25 + dense n-gram", "Shared recall across parallel worktrees"),
+        ("VERCODE", "AI PR REVIEW", P("bronze"), "Deterministic static analysis", "Semgrep & ESLint + task-routed LLM"),
+    ]
+    sw, sh, gap = 248, 106, 12
+    for idx, (name, role, acc, l1, l2) in enumerate(systems):
+        col = idx % 2
+        row = idx // 2
+        sx = 22 + col * (sw + gap)
+        sy = 48 + row * (sh + gap)
+        parts.append(f'<rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="4" fill="{P("surface")}" stroke="{P("rule")}" stroke-width="1"/>')
         parts.append(
-            f'<g opacity="{op}">'
-            f'<text x="{PAD_X}" y="{y:.1f}" fill="{icon_color}" '
-            f'font-weight="bold">{icon}</text>'
-            f'<text x="{PAD_X + 22}" y="{y:.1f}">'
-            f"{html_content}</text>{anim(i)}</g>"
+            f'<rect x="{sx + 14}" y="{sy + 15}" width="5" height="5" rx="1" fill="{acc}"/>'
+            f'<text x="{sx + 25}" y="{sy + 21}" font-family="{MONO}" font-size="9" letter-spacing="0.7" fill="{P("subtle")}">{escape(role)}</text>'
+            f'<text x="{sx + 14}" y="{sy + 46}" font-family="{SANS}" font-size="16" font-weight="700" fill="{P("ink")}">{escape(name)}</text>'
+            f'<text x="{sx + 14}" y="{sy + 69}" font-family="{SANS}" font-size="12" fill="{P("muted")}">{escape(l1)}</text>'
+            f'<text x="{sx + 14}" y="{sy + 88}" font-family="{SANS}" font-size="12" fill="{P("subtle")}">{escape(l2)}</text>'
         )
-        y += LH
 
-    # Terminal prompt line at bottom with blinking cursor
-    prompt_anim = anim(len(items))
-    cursor_el = (
-        '<rect x="214" y="' + f"{y - 13:.1f}" + '" width="8" height="15" fill="#d8a63f">'
-        '<animate attributeName="opacity" values="1;0;1" dur="1s" repeatCount="indefinite"/>'
-        '</rect>' if not static else '<rect x="214" y="' + f"{y - 13:.1f}" + '" width="8" height="15" fill="#d8a63f"/>'
-    )
+    rx, rw = 544, 294
+    parts.append(f'<rect x="{rx}" y="48" width="{rw}" height="122" rx="4" fill="{P("well")}" stroke="{P("rule")}" stroke-width="1"/>')
     parts.append(
-        f'<g opacity="{op}">'
-        f'<text x="{PAD_X}" y="{y:.1f}">'
-        '<tspan fill="#d8a63f" font-weight="bold">soumyachk101@github</tspan>'
-        '<tspan fill="#9a9488">:</tspan>'
-        '<tspan fill="#6b7f9c">~</tspan>'
-        '<tspan fill="#9a9488">$ </tspan>'
-        f'</text>{cursor_el}{prompt_anim}</g>'
+        f'<text x="{rx + 14}" y="68" font-family="{MONO}" font-size="9.2" font-weight="600" letter-spacing="0.8" fill="{P("subtle")}">VERIFIED RECOGNITION</text>'
+        f'<text x="{rx + 14}" y="91" font-family="{SANS}" font-size="13" font-weight="600" fill="{P("champ_hi")}">Credow · FusioniX &#x27;26 Joint Winner</text>'
+        f'<text x="{rx + 14}" y="112" font-family="{SANS}" font-size="13" font-weight="600" fill="{P("garnet_hi")}">DrishtiNet · DeepMind × Cloud &#x27;26 Finalist</text>'
+        f'<line x1="{rx + 14}" y1="126" x2="{rx + rw - 14}" y2="126" stroke="{P("rule")}" stroke-width="0.9"/>'
+        f'<text x="{rx + 14}" y="148" font-family="{MONO}" font-size="10.2" fill="{P("muted")}">ISRO BAH &#x27;26 · Hacktoberfest &#x27;26 · SWOC S7</text>'
     )
-
-    parts.append("</g></svg>")
+    parts.append(f'<rect x="{rx}" y="182" width="{rw}" height="90" rx="4" fill="{P("well")}" stroke="{P("rule")}" stroke-width="1"/>')
+    parts.append(
+        f'<text x="{rx + 14}" y="202" font-family="{MONO}" font-size="9.2" font-weight="600" letter-spacing="0.8" fill="{P("subtle")}">LIVE TELEMETRY</text>'
+        f'<text x="{rx + 14}" y="230" font-family="{MONO}" font-size="15" font-weight="700" fill="{P("sage_hi")}">'
+        f'{gh_total:,}+ <tspan font-family="{SANS}" font-size="12" font-weight="500" fill="{P("muted")}">commits · </tspan>'
+        f'<tspan fill="{P("ink")}">{gh_streak}d streak</tspan></text>'
+        f'<text x="{rx + 14}" y="254" font-family="{MONO}" font-size="15" font-weight="700" fill="{P("steel_hi")}">'
+        f'{lc_all} <tspan font-family="{SANS}" font-size="12" font-weight="500" fill="{P("muted")}">LC (</tspan>'
+        f'<tspan fill="{P("garnet_hi")}">{lc_hard} Hard</tspan>'
+        f'<tspan font-family="{SANS}" font-size="12" font-weight="500" fill="{P("muted")}">) · </tspan>'
+        f'<tspan fill="{P("ink")}">{lc_streak}d max</tspan></text>'
+    )
+    parts.append(close_svg())
     return "\n".join(parts)
 
 
 def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
-    total = gh_data.get("total", 8017)
-    current_streak = gh_data.get("current_streak", gh_data.get("longest_streak", 197))
-    activity = f"{total:,} commits · {current_streak}d streak"
+    w, h = 860, 286
+    gh_total = int(gh_data.get("total", 12354))
+    gh_streak = int(gh_data.get("current_streak", gh_data.get("longest_streak", 247)))
 
-    left_col = [
-        ("Name", "Soumya Chakraborty"),
-        ("Education", "B.Tech CSE · 3rd Year"),
-        ("Seeking", "Systems & DevTools roles"),
-        ("Focus", "AI agent runtimes & engines"),
-        ("Winner", "FusioniX'26 Joint Winner"),
-        ("Hackathons", "17x · Google Startup Buildathon"),
-        ("Web", "soumyachakraborty.dev"),
-    ]
-
-    ist = timezone(timedelta(hours=5, minutes=30))
-    now = datetime.now(ist)
-    kolkata_time = now.strftime("%I:%M %p IST").lstrip("0")
-
-    right_col = [
-        ("OS", "macOS · Linux · Windows"),
-        ("Languages", "Rust · TypeScript · Swift · Python"),
-        ("Engines", "Hydra · GPUI · Tauri v2 · CRDT"),
-        ("Storage", "SQLite · Local-First"),
-        ("Workflow", "Parallel Git Worktrees"),
-        ("Activity", activity),
-        ("Telemetry", f"Kolkata, IN · {kolkata_time}"),
-    ]
-
-    W = 860
-    TITLE = "soumyachk101@github: ~/whoami"
-    FS = 12.5
-    LH = 23.0
-    BAR_H = 32.0
-    STAGGER = 0.12
-    FADE = 0.40
-
-    rows = max(len(left_col), len(right_col)) + 2
-    cols_end_y = BAR_H + 16 + LH * 0.75 + (rows - 1) * LH + 10
-    feat_y = round(cols_end_y + 10)
-    feat_h = 30
-    bar_y = feat_y + feat_h + 13
-    bar_h = 10
-    height = bar_y + bar_h + 14
-
-    def anim(i: int) -> str:
-        if static:
-            return ""
-        begin = 0.15 + i * STAGGER
-        return (
-            f'<animate attributeName="opacity" from="0" to="1" '
-            f'begin="{begin:.2f}s" dur="{FADE}s" fill="freeze"/>'
-            f'<animateTransform attributeName="transform" type="translate" '
-            f'from="-8 0" to="0 0" begin="{begin:.2f}s" dur="{FADE}s" fill="freeze"/>'
-        )
-
-    op = "1" if static else "0"
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" '
-        f'height="{height}" viewBox="0 0 {W} {height}" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">',
-        f"<style>{CRISP_CSS}</style>",
-        "<defs>",
-        '  <linearGradient id="barGrad" x1="0%" y1="0%" x2="100%" y2="0%">',
-        '    <stop offset="0%" stop-color="#14141b"/>',
-        '    <stop offset="100%" stop-color="#0a0a0f"/>',
-        "  </linearGradient>",
-        '  <linearGradient id="spectrumBar" x1="0%" y1="0%" x2="100%" y2="0%">',
-        '    <stop offset="0%" stop-color="#0a0a0f"/>',
-        '    <stop offset="12%" stop-color="#b03a45"/>',
-        '    <stop offset="40%" stop-color="#d8a63f"/>',
-        '    <stop offset="62%" stop-color="#f2d489"/>',
-        '    <stop offset="85%" stop-color="#6b7f9c"/>',
-        '    <stop offset="100%" stop-color="#93a7c4"/>',
-        '  </linearGradient>',
-        '  <linearGradient id="cuteBeam" x1="0%" y1="0%" x2="100%" y2="0%">',
-        '    <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>',
-        '    <stop offset="50%" stop-color="#ffffff" stop-opacity="0.8"/>',
-        '    <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>',
-        '    <animate attributeName="x1" from="-40%" to="100%" dur="2.4s" repeatCount="indefinite"/>',
-        '    <animate attributeName="x2" from="0%" to="140%" dur="2.4s" repeatCount="indefinite"/>',
-        '  </linearGradient>',
-        "</defs>",
-        f'<rect width="100%" height="100%" rx="8" fill="{BG}" stroke="{BORDER}" stroke-width="1.2"/>',
-        f'<path d="M1 9 a8 8 0 0 1 8-8 h{W - 18} a8 8 0 0 1 8 8 v{BAR_H - 9} h-{W - 2} z" fill="url(#barGrad)"/>',
-        f'<line x1="1" y1="{BAR_H}" x2="{W - 1}" y2="{BAR_H}" stroke="{BORDER}" stroke-width="1"/>',
-        f'<circle cx="20" cy="{BAR_H / 2}" r="5" fill="#b03a45"/>',
-        f'<circle cx="38" cy="{BAR_H / 2}" r="5" fill="#d8a63f"/>',
-        f'<circle cx="56" cy="{BAR_H / 2}" r="5" fill="#6b7f9c"/>',
-        f'<text x="{W / 2}" y="{BAR_H / 2 + 4.5}" fill="{DIM}" font-family="{FONT}" font-size="12" text-anchor="middle">{escape(TITLE)}</text>',
-        f'<circle cx="{W - 165}" cy="{BAR_H / 2}" r="3.5" fill="#f2d489"/>',
-        f'<text x="{W - 155}" y="{BAR_H / 2 + 4.2}" fill="{DIM}" font-family="{FONT}" font-size="11">Kolkata: <tspan fill="{INK}">{kolkata_time}</tspan></text>',
-        f'<g font-family="{FONT}" font-size="{FS}" xml:space="preserve">',
+        open_svg(w, h, "Soumya Chakraborty: Engineering Dossier"),
+        chassis_rect(w, h, rx=6),
+        plate_header(w, "ENGINEERING DOSSIER", "PROFILE & ARCHITECTURE SPEC", h=34),
     ]
 
-    div_top = BAR_H + 16
-    div_bot = round(cols_end_y)
+    lx, ly, lw, lh = 22, 48, 292, h - 66
+    parts.append(f'<rect x="{lx}" y="{ly}" width="{lw}" height="{lh}" rx="4" fill="{P("surface")}" stroke="{P("rule")}" stroke-width="1"/>')
     parts.append(
-        f'<line x1="425" y1="{div_top}" x2="425" y2="{div_bot}" stroke="#1c1c26" stroke-dasharray="3 3"/>'
+        f'<text x="{lx + 16}" y="{ly + 24}" font-family="{MONO}" font-size="9.5" font-weight="600" letter-spacing="0.8" fill="{P("subtle")}">IDENTITY</text>'
+        f'<text x="{lx + 16}" y="{ly + 48}" font-family="{SANS}" font-size="18.5" font-weight="700" fill="{P("ink")}">Soumya Chakraborty</text>'
+        f'<text x="{lx + 16}" y="{ly + 68}" font-family="{SANS}" font-size="12.5" fill="{P("muted")}">B.Tech CSE, 3rd Year · Kolkata, IN</text>'
+        f'<text x="{lx + 16}" y="{ly + 88}" font-family="{MONO}" font-size="11" fill="{P("steel_hi")}">soumyachakraborty.dev</text>'
+        f'<line x1="{lx + 16}" y1="{ly + 104}" x2="{lx + lw - 16}" y2="{ly + 104}" stroke="{P("rule")}" stroke-width="1"/>'
+    )
+    fx, fy, fw, fh = lx + 12, ly + 116, lw - 24, lh - 128
+    parts.append(f'<rect x="{fx}" y="{fy}" width="{fw}" height="{fh}" rx="4" fill="{P("well")}" stroke="{P("champ_lo")}" stroke-width="1"/>')
+    parts.append(
+        f'<text x="{fx + 12}" y="{fy + 20}" font-family="{MONO}" font-size="9" font-weight="700" letter-spacing="0.6" fill="{P("champagne")}">DEEPMIND × CLOUD &#x27;26</text>'
+        f'<text x="{fx + 12}" y="{fy + 41}" font-family="{SANS}" font-size="15" font-weight="700" fill="{P("champ_hi")}">Regional Finalist</text>'
+        f'<text x="{fx + 12}" y="{fy + 61}" font-family="{SANS}" font-size="12" fill="{P("muted")}">DrishtiNet · 10 City Buildathons</text>'
+        f'<text x="{fx + 12}" y="{fy + 80}" font-family="{MONO}" font-size="10" fill="{P("subtle")}">Nov 28, 2026 · Pitch Showcase</text>'
     )
 
-    y_start = BAR_H + 16 + LH * 0.75
-    y = y_start
-    step = 0
-    parts.append(
-        f'<g opacity="{op}">'
-        f'<text x="36.0" y="{y:.1f}" fill="{ACCENT}" font-weight="bold">soumyachk101@github</text>'
-        f"{anim(step)}</g>"
-    )
-    y += LH
-    step += 1
-    parts.append(
-        f'<g opacity="{op}">'
-        f'<text x="36.0" y="{y:.1f}" fill="{DIM}">-------------------</text>'
-        f"{anim(step)}</g>"
-    )
-    y += LH
-    step += 1
-
-    for k, v in left_col:
-        pad = " " * (12 - len(k))
+    gx0, cw, ch, cgap = 328, 248, 104, 12
+    tiles = [
+        ("LANGUAGES", P("champagne"), "Rust · TypeScript · Swift", "Python · Go / C++ · SQL", "macOS · Linux · Windows"),
+        ("RUNTIMES & SYNC", P("steel_hi"), "Hydra · GPUI · Tauri v2", "Loro CRDT · SQLite Local-First", "Parallel Git Worktree Isolation"),
+        ("ENGINEERING FOCUS", P("sage_hi"), "Multi-Agent Orchestration", "Deterministic Static Analysis", "Attack-Path Risk & x402 Vaults"),
+        ("SHIP LOG & TELEMETRY", P("bronze"), "FusioniX '26 Joint Winner", "17x Shipped Hackathons in 2026", f"{gh_total:,} commits · {gh_streak}d streak"),
+    ]
+    for idx, (lbl, accent, l1, l2, l3) in enumerate(tiles):
+        col, row = idx % 2, idx // 2
+        tx = gx0 + col * (cw + cgap)
+        ty = ly + row * (ch + cgap)
+        parts.append(f'<rect x="{tx}" y="{ty}" width="{cw}" height="{ch}" rx="4" fill="{P("surface")}" stroke="{P("rule")}" stroke-width="1"/>')
         parts.append(
-            f'<g opacity="{op}">'
-            f'<text x="36.0" y="{y:.1f}">'
-            f'<tspan fill="{ACCENT}" font-weight="bold">{escape(k)}</tspan>'
-            f'<tspan fill="{DIM}">:</tspan>{pad}'
-            f'<tspan fill="{INK}">{escape(v)}</tspan></text>'
-            f"{anim(step)}</g>"
+            f'<rect x="{tx + 14}" y="{ty + 15}" width="5" height="5" rx="1" fill="{accent}"/>'
+            f'<text x="{tx + 25}" y="{ty + 21}" font-family="{MONO}" font-size="9.5" font-weight="600" letter-spacing="0.8" fill="{P("subtle")}">{escape(lbl)}</text>'
+            f'<text x="{tx + 14}" y="{ty + 46}" font-family="{SANS}" font-size="13.5" font-weight="600" fill="{P("ink")}">{escape(l1)}</text>'
+            f'<text x="{tx + 14}" y="{ty + 67}" font-family="{SANS}" font-size="12.5" fill="{P("muted")}">{escape(l2)}</text>'
+            f'<text x="{tx + 14}" y="{ty + 87}" font-family="{MONO}" font-size="10.5" fill="{P("subtle")}">{escape(l3)}</text>'
         )
-        y += LH
-        step += 1
-
-    y = y_start
-    parts.append(
-        f'<g opacity="{op}">'
-        f'<text x="445.0" y="{y:.1f}" fill="{ACCENT}" font-weight="bold">runtime &amp; sys specs</text>'
-        f"{anim(step)}</g>"
-    )
-    y += LH
-    step += 1
-    parts.append(
-        f'<g opacity="{op}">'
-        f'<text x="445.0" y="{y:.1f}" fill="{DIM}">---------------------</text>'
-        f"{anim(step)}</g>"
-    )
-    y += LH
-    step += 1
-
-    for k, v in right_col:
-        pad = " " * (12 - len(k))
-        parts.append(
-            f'<g opacity="{op}">'
-            f'<text x="445.0" y="{y:.1f}">'
-            f'<tspan fill="{ACCENT}" font-weight="bold">{escape(k)}</tspan>'
-            f'<tspan fill="{DIM}">:</tspan>{pad}'
-            f'<tspan fill="{INK}">{escape(v)}</tspan></text>'
-            f"{anim(step)}</g>"
-        )
-        y += LH
-        step += 1
-
-    # Featured achievement callout spanning full width above spectrum bar
-    bar_x = 36
-    bar_w = W - bar_x * 2  # 788px (spans from x=36 to x=824)
-    parts.append(
-        f'<g opacity="{op}">'
-        f'<rect x="{bar_x}" y="{feat_y}" width="{bar_w}" height="{feat_h}" rx="6" fill="#14141b" stroke="#2a2a34" stroke-width="0.9"/>'
-        f'<rect x="{bar_x}" y="{feat_y + 5}" width="3" height="{feat_h - 10}" rx="1.5" fill="#d8a63f"/>'
-        f'<rect x="{bar_x + 12}" y="{feat_y + 5}" width="74" height="20" rx="4" fill="#1c1218" stroke="#b03a45" stroke-width="0.9"/>'
-        f'<circle cx="{bar_x + 22}" cy="{feat_y + 15}" r="2.5" fill="#d8a63f"/>'
-        f'<text x="{bar_x + 30}" y="{feat_y + 18.5}" font-family="{FONT}" font-size="10" font-weight="bold" letter-spacing="0.5" fill="#f2d489">FINALIST</text>'
-        f'<text x="{bar_x + 98}" y="{feat_y + 19.0}" font-family="{FONT}" font-size="12.0">'
-        f'<tspan fill="{INK}">Google DeepMind × Google Cloud Startup Buildathon &#x2019;26</tspan>'
-        f'<tspan fill="{DIM}"> &#x2013; </tspan>'
-        f'<tspan fill="#f2d489" font-weight="bold">Regional Finalist</tspan></text>'
-        f'<text x="{bar_x + bar_w - 12}" y="{feat_y + 18.5}" text-anchor="end" font-family="{FONT}" font-size="10.5" fill="#93a7c4">NOV 28, 2026</text>'
-        f'{anim(step)}</g>'
-    )
-    step += 1
-
-    # Bottom single unified continuous spectrum bar (puro 1 ta unbroken line across full width)
-
-    orb_anim = "" if static else (
-        f'<circle cy="{bar_y + bar_h / 2:.1f}" r="4" fill="#d8a63f">'
-        f'<animate attributeName="cx" values="{bar_x + 8};{bar_x + bar_w - 8};{bar_x + 8}" dur="4s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1; 0.45 0 0.55 1"/>'
-        f'<animate attributeName="fill" values="#b03a45;#f2d489;#93a7c4;#d4606c" dur="4s" repeatCount="indefinite"/>'
-        f'<animate attributeName="r" values="3.5;5;3.5" dur="1.2s" repeatCount="indefinite"/>'
-        f'</circle>'
-    )
-    beam_layer = f'<rect x="{bar_x}" y="{bar_y}" width="{bar_w}" height="{bar_h}" rx="5" fill="url(#cuteBeam)"/>' if not static else ""
-
-    parts.append(
-        f'<g opacity="{op}">'
-        f'<rect x="{bar_x}" y="{bar_y}" width="{bar_w}" height="{bar_h}" rx="5" fill="#14141b" stroke="#2a2a34" stroke-width="0.8"/>'
-        f'<rect x="{bar_x}" y="{bar_y}" width="{bar_w}" height="{bar_h}" rx="5" fill="url(#spectrumBar)" opacity="0.9"/>'
-        f'{beam_layer}'
-        f'{orb_anim}'
-        f'{anim(step)}</g>'
-    )
-    parts.append("</g></svg>")
+    parts.append(close_svg())
     return "\n".join(parts)
 
 
@@ -1299,65 +1112,71 @@ def landing_page(host: str, username: str) -> str:
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Soumya Chakraborty · Real-Time Stats API</title>
+<title>Soumya Chakraborty · Live SVG Telemetry API</title>
 <style>
   body {{
-    background: #0a0a0f;
-    color: #ece4d4;
+    background: #0c0e12;
+    color: #f3f4f6;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
     max-width: 900px;
     margin: 40px auto;
     padding: 0 20px;
   }}
-  h1 {{ color: #d8a63f; font-family: ui-monospace, monospace; font-size: 24px; }}
-  p {{ color: #9a9488; line-height: 1.6; }}
-  .card-wrap {{ margin: 30px 0; }}
-  img {{ max-width: 100%; height: auto; border-radius: 8px; }}
+  h1 {{ color: #e0cfb4; font-family: ui-monospace, monospace; font-size: 22px; }}
+  h3 {{ color: #a1a9b8; font-family: ui-monospace, monospace; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; margin-top: 28px; }}
+  p {{ color: #a1a9b8; line-height: 1.6; }}
+  .card-wrap {{ margin: 14px 0 26px; }}
+  img {{ max-width: 100%; height: auto; border-radius: 6px; }}
   pre {{
-    background: #14141b;
-    border: 1px solid #2a2a34;
-    padding: 12px 16px;
-    border-radius: 6px;
+    background: #151820;
+    border: 1px solid #242936;
+    padding: 10px 14px;
+    border-radius: 5px;
     overflow-x: auto;
-    color: #f2d489;
-    font-size: 13px;
+    color: #efe3cf;
+    font-size: 12.5px;
   }}
-  .badge {{
+  .tag {{
     display: inline-block;
-    background: #b03a45;
-    color: #fff;
+    border: 1px solid #2c4e3f;
+    background: #121d18;
+    color: #80bd9c;
     padding: 2px 8px;
-    border-radius: 12px;
-    font-size: 12px;
-    font-weight: bold;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
   }}
 </style>
 </head>
 <body>
-  <h1>⚡ Soumya's Real-Time Stats API <span class="badge">LIVE</span></h1>
-  <p>Self-hosted, real-time animated SVG stats engine deployed on Vercel. Updates in real-time with 1-minute Edge caching.</p>
+  <h1>Soumya Chakraborty Telemetry API <span class="tag">LIVE</span></h1>
+  <p>Real-time anodized-graphite SVG instrumentation deployed on Vercel with 60s Edge caching.</p>
 
-  <h3>1. LeetCode Progress Card</h3>
+  <h3>Engineering Dossier</h3>
+  <pre>&lt;img src="{base}/info-card.svg" width="860" /&gt;</pre>
+  <div class="card-wrap"><img src="/info-card.svg?gh_user=soumyachk101" /></div>
+
+  <h3>LeetCode Telemetry</h3>
   <pre>&lt;img src="{base}/card.svg" width="860" /&gt;</pre>
   <div class="card-wrap"><img src="/card.svg?user={username}" /></div>
 
-  <h3>2. LeetCode Badges Card</h3>
+  <h3>LeetCode Medals &amp; Milestones</h3>
   <pre>&lt;img src="{base}/badges.svg" width="860" /&gt;</pre>
   <div class="card-wrap"><img src="/badges.svg?user={username}" /></div>
 
-  <h3>3. LeetCode Streak &amp; Volume Card</h3>
+  <h3>LeetCode Cadence</h3>
   <pre>&lt;img src="{base}/streak.svg" width="860" /&gt;</pre>
   <div class="card-wrap"><img src="/streak.svg?user={username}" /></div>
 
-  <h3>4. GitHub Contribution Heatmap (Real-Time)</h3>
+  <h3>GitHub Contribution Matrix</h3>
   <pre>&lt;img src="{base}/github-heatmap.svg" width="860" /&gt;</pre>
   <div class="card-wrap"><img src="/github-heatmap.svg?user=soumyachk101" /></div>
 
-  <h3>5. GitHub Streak &amp; Volume Card (Real-Time)</h3>
+  <h3>GitHub Shipping Velocity</h3>
   <pre>&lt;img src="{base}/github-streak.svg" width="860" /&gt;</pre>
   <div class="card-wrap"><img src="/github-streak.svg?user=soumyachk101" /></div>
 
-  <h3>6. Highlights Terminal Card (Real-Time)</h3>
+  <h3>Engineering Highlights</h3>
   <pre>&lt;img src="{base}/highlights.svg" width="860" /&gt;</pre>
   <div class="card-wrap"><img src="/highlights.svg" /></div>
 </body>
