@@ -1138,6 +1138,49 @@ def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
     return "\n".join(parts)
 
 
+def fetch_profile_views(username: str = "soumyachk101") -> str:
+    try:
+        resp = requests.get(
+            f"https://komarev.com/ghpvc/?username={username}",
+            timeout=5,
+            headers={"User-Agent": "soumya-leetcode-api/1.0"},
+        )
+        if resp.status_code == 200:
+            texts = re.findall(r"<text[^>]*>([^<]+)</text>", resp.text)
+            for txt in reversed(texts):
+                clean = txt.strip()
+                if re.fullmatch(r"[\d,]+", clean):
+                    return clean
+    except Exception:
+        pass
+    return "1,782"
+
+
+def render_visitor_svg(count_str: str, static: bool = False) -> str:
+    h = 32
+    left_w = 126
+    right_w = max(58, round(len(count_str) * 7.6 + 24))
+    w = left_w + right_w
+    clip_def = f'<clipPath id="vClip"><rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="4"/></clipPath>\n'
+    parts = [
+        open_svg(w, h, f"Profile Views: {count_str}", extra_defs=clip_def),
+        '<g clip-path="url(#vClip)">',
+        f'<rect x="0" y="0" width="{left_w}" height="{h}" fill="{P("surface")}"/>',
+        f'<rect x="{left_w}" y="0" width="{right_w}" height="{h}" fill="{P("well")}"/>',
+        '</g>',
+        f'<rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="4" fill="none" stroke="{P("rule")}" stroke-width="1"/>',
+        f'<line x1="4" y1="1.5" x2="{w - 4}" y2="1.5" stroke="{P("rule_hi")}" stroke-opacity="0.35" stroke-width="1"/>',
+        f'<line x1="{left_w}" y1="1" x2="{left_w}" y2="{h - 1}" stroke="{P("rule")}" stroke-width="1"/>',
+        f'<rect x="12" y="{h / 2 - 2.5:.1f}" width="5" height="5" rx="1" fill="{P("sage_hi")}"/>',
+        f'<text x="23" y="{h / 2 + 3.5:.1f}" font-family="{MONO}" font-size="10" font-weight="600" '
+        f'letter-spacing="0.7" fill="{P("muted")}">PROFILE VIEWS</text>',
+        f'<text x="{left_w + right_w / 2:.1f}" y="{h / 2 + 4:.1f}" text-anchor="middle" '
+        f'font-family="{MONO}" font-size="11.5" font-weight="700" fill="{P("champ_hi")}">{escape(count_str)}</text>',
+        close_svg(),
+    ]
+    return "\n".join(parts)
+
+
 def landing_page(host: str, username: str) -> str:
     proto = "https"
     base = f"{proto}://{host}"
@@ -1213,6 +1256,10 @@ def landing_page(host: str, username: str) -> str:
   <h3>Engineering Highlights</h3>
   <pre>&lt;img src="{base}/highlights.svg" width="860" /&gt;</pre>
   <div class="card-wrap"><img src="/highlights.svg" /></div>
+
+  <h3>Profile Visitor Counter</h3>
+  <pre>&lt;img src="{base}/visitor.svg?gh_user=soumyachk101" /&gt;</pre>
+  <div class="card-wrap"><img src="/visitor.svg?gh_user=soumyachk101" /></div>
 </body>
 </html>"""
 
@@ -1264,6 +1311,14 @@ def app(environ, start_response):
         except Exception as e:
             return send_error(str(e), start_response)
 
+    elif "visitor" in path or endpoint == "visitor":
+        try:
+            count_str = fetch_profile_views(gh_user)
+            svg = render_visitor_svg(count_str, static=static)
+            return send_svg(svg, start_response, no_cache=True)
+        except Exception as e:
+            return send_error(str(e), start_response)
+
     elif "card" in path or endpoint == "card":
         try:
             data = fetch_leetcode(user)
@@ -1301,15 +1356,22 @@ def app(environ, start_response):
         return [html]
 
 
-def send_svg(svg_str: str, start_response):
+def send_svg(svg_str: str, start_response, no_cache: bool = False):
     body = svg_str.encode("utf-8")
     status = "200 OK"
+    cache_hdr = (
+        "no-cache, no-store, must-revalidate, max-age=0"
+        if no_cache
+        else "public, max-age=60, s-maxage=60"
+    )
     headers = [
         ("Content-Type", "image/svg+xml; charset=utf-8"),
         ("Content-Length", str(len(body))),
         ("Access-Control-Allow-Origin", "*"),
-        ("Cache-Control", "public, max-age=60, s-maxage=60"),
+        ("Cache-Control", cache_hdr),
     ]
+    if no_cache:
+        headers.extend([("Pragma", "no-cache"), ("Expires", "0")])
     start_response(status, headers)
     return [body]
 

@@ -62,6 +62,14 @@
       "destination": "/api/index.py?endpoint=streak"
     },
     {
+      "source": "/visitor.svg",
+      "destination": "/api/index.py?endpoint=visitor"
+    },
+    {
+      "source": "/api/visitor",
+      "destination": "/api/index.py?endpoint=visitor"
+    },
+    {
       "source": "/(.*)",
       "destination": "/api/index.py"
     }
