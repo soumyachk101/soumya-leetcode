@@ -153,6 +153,7 @@ query ($user: String!) {
     profile { ranking }
     submitStatsGlobal { acSubmissionNum { difficulty count } }
     badges { name displayName icon creationDate }
+    submissionCalendar
   }
   userContestRanking(username: $user) {
     badge { name }
@@ -169,11 +170,40 @@ query ($user: String!) {
 FALLBACK_LEETCODE_JSON_URL = (
     "https://raw.githubusercontent.com/soumyachk101/soumyachk101/main/data/leetcode.json"
 )
-DEFAULT_SOUMYA_CALENDAR = {"max_streak": 180, "active_days": 202}
+DEFAULT_SOUMYA_CALENDAR = {"max_streak": 209, "active_days": 231}
 
 DATA_CACHE = {}  # username -> (timestamp, data)
 ICON_CACHE = {}  # url -> base64_png
 CACHE_TTL = 60  # 1 minute
+
+
+def parse_submission_calendar(raw_cal) -> dict | None:
+    if not raw_cal:
+        return None
+    try:
+        mapping = json.loads(raw_cal) if isinstance(raw_cal, str) else raw_cal
+        if not isinstance(mapping, dict):
+            return None
+        active_dates = sorted(
+            {
+                datetime.fromtimestamp(int(ts), tz=timezone.utc).date()
+                for ts, cnt in mapping.items()
+                if int(cnt) > 0
+            }
+        )
+        if not active_dates:
+            return None
+        max_streak = 0
+        run = 0
+        prev = None
+        for d in active_dates:
+            run = (run + 1) if (prev is not None and (d - prev).days == 1) else 1
+            if run > max_streak:
+                max_streak = run
+            prev = d
+        return {"max_streak": max_streak, "active_days": len(active_dates)}
+    except Exception:
+        return None
 
 
 def fetch_calendar_fallback(username: str) -> dict:
@@ -260,6 +290,7 @@ def fetch_leetcode(username: str = "soumya-chk101") -> dict:
         contest = res.get("userContestRanking") or {}
         contest_badge = (contest.get("badge") or {}).get("name") or ""
 
+        sub_cal = parse_submission_calendar(matched.get("submissionCalendar"))
         cal_data = None
         try:
             cresp = requests.post(
@@ -280,7 +311,10 @@ def fetch_leetcode(username: str = "soumya-chk101") -> dict:
             pass
 
         if cal_data is None:
-            cal_data = fetch_calendar_fallback(username)
+            cal_data = sub_cal or fetch_calendar_fallback(username)
+        elif sub_cal:
+            cal_data["max_streak"] = max(cal_data.get("max_streak", 0), sub_cal["max_streak"])
+            cal_data["active_days"] = max(cal_data.get("active_days", 0), sub_cal["active_days"])
 
         for b in badges:
             m = re.search(r"(\d+)\s+Days\s+Badge", b.get("displayName", ""))
