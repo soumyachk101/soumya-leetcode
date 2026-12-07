@@ -1139,21 +1139,21 @@ def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
 
 
 def fetch_profile_views(username: str = "soumyachk101") -> str:
+    safe_user = re.sub(r"[^a-zA-Z0-9_-]", "", username.lower()) or "soumyachk101"
+    base_offset = 1782 if safe_user == "soumyachk101" else 0
     try:
         resp = requests.get(
-            f"https://komarev.com/ghpvc/?username={username}",
+            f"https://abacus.jasoncameron.dev/hit/{safe_user}-github/profile-views",
             timeout=5,
             headers={"User-Agent": "soumya-leetcode-api/1.0"},
         )
         if resp.status_code == 200:
-            texts = re.findall(r"<text[^>]*>([^<]+)</text>", resp.text)
-            for txt in reversed(texts):
-                clean = txt.strip()
-                if re.fullmatch(r"[\d,]+", clean):
-                    return clean
+            val = int((resp.json() or {}).get("value", 0))
+            if val > 0:
+                return f"{base_offset + val:,}"
     except Exception:
         pass
-    return "1,782"
+    return f"{base_offset:,}" if base_offset else "1"
 
 
 def render_visitor_svg(count_str: str, static: bool = False) -> str:
