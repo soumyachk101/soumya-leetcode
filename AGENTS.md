@@ -1,0 +1,10 @@
+# soumya-leetcode — profile SVG service
+
+Python WSGI + Vercel
+
+- `vercel.json` maps public card URLs to [api/index.py](api/index.py). See [api/AGENTS.md](api/AGENTS.md).
+- `profile_activity.py` draws GitHub activity and LeetCode streak cards from normalized snapshots.
+- `profile_leetcode.py` draws difficulty statistics and individual earned medals.
+- `profile_panels.py` combines profile facts with statistics in the dossier and highlights cards.
+- `profile_theme.py` supplies SVG frames, colors and visitor-counter artwork.
+- `requirements.txt` lists HTTP, HTML parsing and image dependencies. `README.md` documents routes and query parameters.
