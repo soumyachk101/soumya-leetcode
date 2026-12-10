@@ -7,6 +7,7 @@
 """
 
 import re
+import textwrap
 from html import escape
 
 from profile_theme import MONO, P, SANS, close_svg, open_svg
@@ -16,7 +17,18 @@ MEDAL_LIGHT = (
     '<radialGradient id="medalLight" cx="50%" cy="42%" r="75%">'
     '<stop stop-color="#3d352c"/><stop offset=".64" stop-color="#24221f"/>'
     '<stop offset="1" stop-color="#17191c"/></radialGradient>'
+    '<linearGradient id="struckRim" x1="0" y1="0" x2="1" y2="1">'
+    f'<stop stop-color="{P("champ_hi")}"/><stop offset=".28" stop-color="{P("champagne")}"/>'
+    f'<stop offset=".52" stop-color="{P("champ_lo")}"/><stop offset=".78" stop-color="{P("champagne")}"/>'
+    f'<stop offset="1" stop-color="{P("champ_lo")}"/></linearGradient>'
+    '<clipPath id="upperBevel"><path d="M67 151a52.5 52.5 0 0 1 105 0h-3a49.5 49.5 0 0 0-99 0Z"/></clipPath>'
 )
+RIM_MOTION = """
+@media (prefers-reduced-motion: no-preference) {
+  .rim-glint { animation: graze 1.2s cubic-bezier(.77,0,.175,1) .2s 1 both; }
+  @keyframes graze { from { transform: translateX(0); } to { transform: translateX(145px); } }
+}
+"""
 
 
 W, H = 860, 214
@@ -47,27 +59,22 @@ def metric(value: int | None) -> str:
 
 
 def solved_bar(solved: dict) -> str:
-    parts = ['<g clip-path="url(#plot)" fill="none" stroke-width="14">',
-             f'<path d="M40 158h200" stroke="{P("rule")}"/>']
-    if any(solved.get(name) is None for name in LC):
-        return "\n".join([*parts, "</g>"])
-    total = sum(solved[name] for name in LC)
-    x = 40.0
-    separators = []
-    for name, color in LC.items():
-        if solved[name] <= 0:
-            continue
-        width = 200 * solved[name] / total
-        if x > 40:
-            separators.append(f'M{x:.2f} 151v14')
-        parts.append(
-            f'<path class="segment {name.lower()}" pathLength="100" stroke-dasharray="100 100" '
-            f'd="M{x:.2f} 158h{width:.2f}" stroke="{color}"/>'
-        )
-        x += width
-    if separators:
-        parts.append(f'<path d="{" ".join(separators)}" stroke="{P("chassis2")}" stroke-width="2"/>')
-    parts.append('</g>')
+    summary = ", ".join(f"{name} {metric(solved.get(name))}" for name in LC)
+    parts = [
+        f'<g><title>Solved by difficulty: {summary}</title>',
+        f'<rect x="37.5" y="148.5" width="205" height="23" rx="2" fill="{P("well")}" stroke="{P("rule_hi")}"/>',
+    ]
+    counts = [solved.get(name) for name in LC]
+    if all(type(n) is int and n >= 0 for n in counts) and sum(counts):
+        total = sum(counts)
+        start = 40.0
+        for name, color in LC.items():
+            width = 200 * solved[name] / total
+            if width:
+                parts.append(f'<rect x="{start:.3f}" y="152" width="{width:.3f}" height="16" fill="{color}"/>')
+                start += width
+        parts.append('<rect x="40" y="152" width="200" height="16" fill="url(#engraving)"/>')
+    parts.append(f'<path d="M40.5 175v6m20-6v3m20-3v3m20-3v3m20-3v3m20-3v6m20-6v3m20-3v3m20-3v3m20-3v3m20-3v6" stroke="{P("subtle")}"/></g>')
     return "\n".join(parts)
 
 
@@ -75,11 +82,12 @@ def difficulty_rows(solved: dict, totals: dict) -> str:
     parts = [f'<path d="M280.5 96.5H588m-307.5 49H588" stroke="{P("rule")}"/>']
     for i, (name, color) in enumerate(LC.items()):
         count, total = solved.get(name), totals.get(name)
-        width = 304 * min(1, max(0, count / total)) if count is not None and total and total > 0 else 0
+        width = 304 * min(1, count / total) if type(count) is int and count >= 0 and type(total) is int and total > 0 else 0
         y = 72 + 49 * i
         bar_y = y + 11.5
         parts.extend([
-            f'<text x="281" y="{y}" class="tier">{name}</text>',
+            f'<path d="M281 {y - 10}h4v10h-4z" fill="{color}"/>',
+            f'<text x="293" y="{y}" class="tier">{name}</text>',
             f'<text x="585" y="{y}" text-anchor="end" class="count">{metric(count)}'
             f'<tspan class="note"> / {metric(total)}</tspan></text>',
             f'<path d="M281 {bar_y}H585" stroke="{P("rule")}" stroke-width="5"/>',
@@ -91,16 +99,17 @@ def difficulty_rows(solved: dict, totals: dict) -> str:
 def render_card_svg(d: dict, static: bool = False) -> str:
     solved = d.get("solved") or {}
     total_solved = solved.get("All")
-    if total_solved is None and all(solved.get(name) is not None for name in LC):
+    if total_solved is None and all(type(solved.get(name)) is int and solved[name] >= 0 for name in LC):
         total_solved = sum(solved[name] for name in LC)
     totals = d.get("totals") or {}
     calendar = d.get("calendar") or {}
     username = str(d.get("username") or "soumya-chk101")
+    username = escape(_ellipsize(username, 48))
     ranking = d.get("ranking")
     rank_label = f"Rank #{ranking:,}" if ranking is not None else "Rank —"
     active_days = calendar.get("active_days")
     label = pick_badge_label(d)
-    short_label = _ellipsize(label, 23)
+    short_label = _ellipsize(label, 24)
     title = f"LeetCode Stats: {metric(total_solved)} solved ({metric(solved.get('Hard'))} Hard)"
     css = f"""
     text {{ font-family: {MONO}; }}
@@ -109,18 +118,13 @@ def render_card_svg(d: dict, static: bool = False) -> str:
     .note {{ fill: {P("muted")}; font-size: 12px; }}
     .count {{ fill: {P("ink")}; font-size: 14px; font-weight: 600; }}
     """
-    if not static:
-        css += """
-        @media (prefers-reduced-motion: no-preference) {
-          .segment { animation: draw .65s both; }
-          .medium { animation-delay: .2s; } .hard { animation-delay: .4s; }
-        }
-        @keyframes draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-        """
     defs = f"""
     <linearGradient id="plate" x2="0" y2="1"><stop stop-color="{P("surface")}"/><stop offset="1" stop-color="{P("chassis")}"/></linearGradient>
     <linearGradient id="well" x2="1" y2="0"><stop stop-color="#191d27"/><stop offset="1" stop-color="{P("chassis2")}"/></linearGradient>
-    <clipPath id="plot"><rect x="40" y="151" width="200" height="14" rx="2"/></clipPath>
+    <pattern id="engraving" patternUnits="userSpaceOnUse" x="40" y="152" width="5" height="16">
+      <path d="M.5 6v10" stroke="{P("well")}" stroke-opacity=".62"/>
+      <path d="M1.5 7v9" stroke="{P("ink")}" stroke-opacity=".22"/>
+    </pattern>
     """
     return "\n".join([
         open_svg(W, H, title, extra_css=css, extra_defs=defs),
@@ -128,12 +132,11 @@ def render_card_svg(d: dict, static: bool = False) -> str:
         f'<path d="M1 38.5H859" stroke="{P("rule")}"/>',
         f'<path d="M21 26V16h3v10zm5 0V12h3v14zm5 0v-7h3v7z" fill="{P("steel_hi")}"/>',
         f'<text x="44" y="24" class="label" style="fill:{P("ink")}">LEETCODE TELEMETRY</text>',
-        f'<text x="836" y="24" class="note" text-anchor="end">leetcode.com/u/{escape(_ellipsize(username, 48))}</text>',
-        f'<path d="M19 56H244L259 71V195H19Z" fill="url(#well)" stroke="{P("rule_hi")}"/>',
-        '<text x="39" y="75" class="label">SOLVED</text>',
+        f'<text x="836" y="24" class="note" text-anchor="end">leetcode.com/u/{username}</text>',
+        f'<rect x="19.5" y="54.5" width="240" height="141" rx="4" fill="url(#well)" stroke="{P("rule_hi")}"/>',
+        '<text x="39" y="78" class="label">PROBLEMS SOLVED</text>',
         f'<text x="36" y="136" font-size="58" font-weight="700" letter-spacing="-3.5" fill="{P("ink")}">{metric(total_solved)}</text>',
         solved_bar(solved),
-        f'<path d="M40.5 171v6m50-6v3m50-3v6m50-6v3m49-3v6" stroke="{P("subtle")}"/>',
         difficulty_rows(solved, totals),
         f'<path d="M611.5 56V195" stroke="{P("rule_hi")}"/>',
         '<text x="636" y="73" class="label">DAY MAX STREAK</text>',
@@ -205,29 +208,40 @@ def icon_svg(badge: dict, cx: float, cy: int, size: int, icons: dict[str, str]) 
 
 def title_svg(badge: dict, x: float, y: int, featured: bool = False) -> str:
     title = short_title(badge)
-    size, width = (19, 174) if featured else (13, 137)
-    title = _ellipsize(title, 20 if featured else 23)
-    fit = f' textLength="{width}" lengthAdjust="spacingAndGlyphs"' if len(title) * size * 0.55 > width else ""
+    size, width, leading = (18, 174, 20) if featured else (13, 137, 15)
+    lines = textwrap.wrap(title, width=round(width / (size * .55)), max_lines=2, placeholder="…")
     color = P("champ_hi" if featured else "ink")
     weight = 650 if featured else 600
+    spans = []
+    for i, line in enumerate(lines):
+        baseline = y + i * leading - (len(lines) - 1) * leading / 2
+        fit = f' textLength="{width}" lengthAdjust="spacingAndGlyphs"' if len(line) * size * .60 > width else ""
+        spans.append(f'<tspan x="{x:g}" y="{baseline:g}"{fit}>{escape(line)}</tspan>')
     return (
-        f'<text x="{x:g}" y="{y}" font-family="{SANS}" font-size="{size}" '
-        f'font-weight="{weight}" fill="{color}"{fit}>{escape(title)}</text>'
+        f'<text font-family="{SANS}" font-size="{size}" font-weight="{weight}" fill="{color}">'
+        f'{"".join(spans)}</text>'
     )
 
 
-def featured_medal(badge: dict, icons: dict[str, str], alone: bool) -> str:
+def featured_medal(badge: dict, icons: dict[str, str], alone: bool, static: bool = False) -> str:
     offset = (W / 2 - 119.5) if alone else 0
+    glint = "" if static else (
+        f'<g clip-path="url(#upperBevel)"><path class="rim-glint" d="M50 96h9l-17 56h-9Z" '
+        f'fill="{P("champ_hi")}"/></g>'
+    )
     return f"""<g text-anchor="middle" transform="translate({offset:g} 0)">
-  <title>{escape(badge_name(badge))}</title>
+  <title>{escape(badge_name(badge))} · {escape(date_earned(badge) or "—")}</title>
   <rect x="22.5" y="58.5" width="194" height="235" rx="4" fill="url(#medalLight)" stroke="{P("champ_lo")}"/>
   <text x="119.5" y="84" font-family="{MONO}" font-size="10" letter-spacing="1.5" fill="{P("champagne")}">{category(badge)}</text>
-  <path d="m108 184-6 31 10-5 6 8 5-29m4-6 10 30-11-4-5 8-7-28" fill="{P("champ_lo")}" stroke="#a39175" stroke-linejoin="round"/>
-  <path d="m119.5 100 37 21.5v43l-37 21.5-37-21.5v-43Z" fill="#15171a" stroke="{P("champagne")}" stroke-width="1.5"/>
-  <path d="m119.5 106 32 18.5v36l-32 18.5-32-18.5v-36Z" fill="none" stroke="{P("champ_lo")}"/>
-  {icon_svg(badge, 119.5, 143, 62, icons)}
-  {title_svg(badge, 119.5, 249, featured=True)}
-  <text x="119.5" y="272" font-family="{MONO}" font-size="11" fill="#c4b9a8">{escape(date_earned(badge))}</text>
+  <path d="m104 185-6 36 12-6 7 9 6-34m5-5 13 35-12-5-6 9-8-34" fill="{P("champ_lo")}" stroke="#a39175" stroke-linejoin="round"/>
+  <circle cx="119.5" cy="153" r="54" fill="{P("well")}" stroke="{P("champ_lo")}"/>
+  <circle cx="119.5" cy="151" r="54" fill="url(#struckRim)" stroke="{P("champagne")}"/>
+  <circle cx="119.5" cy="151" r="51" fill="none" stroke="{P("champ_lo")}" stroke-width="3" stroke-dasharray="1 3"/>
+  {glint}
+  <circle cx="119.5" cy="151" r="46" fill="{P("well")}" stroke="{P("champ_hi")}" stroke-width="1.5"/>
+  {icon_svg(badge, 119.5, 151, 64, icons)}
+  {title_svg(badge, 119.5, 247, featured=True)}
+  <text x="119.5" y="277" font-family="{MONO}" font-size="11" fill="{P("champagne")}">{escape(date_earned(badge) or "—")}</text>
 </g>"""
 
 
@@ -235,12 +249,12 @@ def ledger_entry(badge: dict, index: int, icons: dict[str, str]) -> str:
     row, col = divmod(index, COLS)
     x, y = 262 + col * CELL_W, 72 + row * ROW_H
     return f"""<g>
-  <title>{escape(badge_name(badge))}</title>
+  <title>{escape(badge_name(badge))} · {escape(date_earned(badge) or "—")}</title>
   <path d="m{x} {y} 22 12.5v25L{x} {y + 50}l-22-12.5v-25Z" fill="{P("surface")}" stroke="{P("rule_hi")}"/>
   {icon_svg(badge, x, y + 25, 42, icons)}
-  <text x="{x + 30}" y="{y + 11}" font-family="{MONO}" font-size="9" letter-spacing="1" fill="{P("muted")}">{category(badge)}</text>
-  {title_svg(badge, x + 30, y + 30)}
-  <text x="{x + 30}" y="{y + 47}" font-family="{MONO}" font-size="10" fill="{P("muted")}">{escape(date_earned(badge))}</text>
+  <text x="{x + 30}" y="{y + 3}" font-family="{MONO}" font-size="9" letter-spacing="1" fill="{P("muted")}">{category(badge)}</text>
+  {title_svg(badge, x + 30, y + 28)}
+  <text x="{x + 30}" y="{y + 53}" font-family="{MONO}" font-size="11" fill="{P("muted")}">{escape(date_earned(badge) or "—")}</text>
 </g>"""
 
 
@@ -253,7 +267,8 @@ def render_badges_art(d: dict, static: bool, icons: dict[str, str]) -> str:
     rows = (max(0, count - 1) + COLS - 1) // COLS
     height = 92 + max(3, rows) * ROW_H if count else 204
     parts = [
-        open_svg(W, height, f"LeetCode Medals and Milestones: @{username}", extra_defs=MEDAL_LIGHT),
+        open_svg(W, height, f"LeetCode Medals and Milestones: @{username}", extra_defs=MEDAL_LIGHT,
+                 extra_css=RIM_MOTION if badges and not static else ""),
         f'<rect x=".5" y=".5" width="{W - 1}" height="{height - 1}" rx="6" '
         f'fill="{P("chassis")}" stroke="{P("rule_hi")}"/>',
         f'<text x="22" y="31" font-family="{SANS}" font-size="21" font-weight="650" '
@@ -267,7 +282,7 @@ def render_badges_art(d: dict, static: bool, icons: dict[str, str]) -> str:
         badges.remove(featured)
         description = ", ".join(f"{badge_name(b)} {date_earned(b)}".strip() for b in [featured, *badges])
         parts.append(f"<desc>{escape(description)}</desc>")
-        parts.append(featured_medal(featured, icons, alone=not badges))
+        parts.append(featured_medal(featured, icons, alone=not badges, static=static))
         for row in range(1, rows):
             width = min(COLS, len(badges) - row * COLS) * CELL_W
             parts.append(f'<path d="M232 {56.5 + row * ROW_H}h{width}" stroke="{P("rule")}"/>')
