@@ -1,19 +1,16 @@
-# Soumya's Real-Time Stats API (LeetCode + GitHub)
+# Soumya’s profile image API
 
-A high-performance, serverless animated SVG stats engine deployed on Vercel.
+Vercel routes these images to the Python WSGI entry point in `api/index.py`. The four `profile_*.py` modules in the project root draw the artwork from the fetched data.
 
-## Endpoints
+| Image | Contents |
+| --- | --- |
+| `/card.svg` | LeetCode solved counts, difficulty bars, rank and longest streak |
+| `/badges.svg` | Featured earned medal and dated badge ledger |
+| `/streak.svg` | LeetCode calendar with active days, longest streak and solved count |
+| `/github-heatmap.svg` | Daily contributions and weekly totals |
+| `/github-streak.svg` | Current and longest GitHub streaks and total contributions |
+| `/info-card.svg` | Engineering dossier and GitHub activity |
+| `/highlights.svg` | Selected projects, recognition and profile statistics |
+| `/visitor.svg` | Profile view counter |
 
-### LeetCode
-- `GET /card.svg` - Main LeetCode progress donut card with Easy/Medium/Hard bars, streak, badge, and global rank.
-- `GET /badges.svg` - Earned LeetCode badges with retina embedded icons and issue dates.
-- `GET /streak.svg` - 3-column stats card with animated green streak ring.
-
-### GitHub (Real-Time)
-- `GET /github-heatmap.svg` - Full 53-week contribution calendar heatmap with stagger animation.
-- `GET /github-streak.svg` - 3-column contributions streak card with animated green ring.
-
-## Features
-- **Real-Time Data**: Queries LeetCode GraphQL & GitHub public contributions dynamically on demand.
-- **Vercel Edge Caching**: 2-minute memory/edge cache with `stale-while-revalidate` ensures fast response times (~20ms) and prevents rate-limiting.
-- **Zero Client Dependencies**: Pure vector animated SVGs compatible with GitHub READMEs.
+Use `user` for the LeetCode username and `gh_user` for the GitHub username. Use `static=1` to disable motion. Cards use a 60-second cache. The visitor response disables caching.
