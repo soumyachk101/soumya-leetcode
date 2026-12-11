@@ -17,6 +17,6 @@ Use `user` for the LeetCode username and `gh_user` for the GitHub username. Use 
 
 ## Telemetry motion
 
-The five telemetry images use one-time reveals when embedded as SVG images; the numbers are part of the rendered SVG, not animated counters. They remain readable with animations disabled. Use `static=1` for the still variant; the animated version also respects the viewer's reduced-motion setting.
+All eight profile images use one-time reveals when embedded as SVG images; the numbers are part of the rendered SVG, not animated counters. They remain readable with animations disabled. Use `static=1` for the still variant; the animated version also respects the viewer's reduced-motion setting.
 
-Run the offline renderer checks with `python -m unittest discover -s tests`. The profile keeps the same Vercel URLs and continues to use source data or the existing snapshot fallback. A visual refresh does not create a GitHub commit for an accepted LeetCode solution.
+Install `requirements.txt`, then run the offline renderer and route contract checks with `python -m unittest discover -s tests`. The GitHub profile at [soumyachk101/soumyachk101](https://github.com/soumyachk101/soumyachk101) embeds the eight public SVG routes at `soumya-leetcode.vercel.app`. This service fetches the live account data, or uses the existing snapshot fallback from that repository. The profile repository owns the layout and static SVGs; this service owns the live SVGs. A visual refresh does not create a GitHub commit for an accepted LeetCode solution.
