@@ -1,192 +1,145 @@
-"""Render LeetCode cadence, GitHub streaks and the banded GitHub contribution calendar.
+"""Editorial animated SVG instruments for LeetCode cadence and the GitHub contribution atlas.
 
-[INPUT]: api/index.py supplies LeetCode calendar counts and dated GitHub contributions.
-[OUTPUT]: render_streak_svg, render_github_streak_svg and render_github_heatmap_svg return SVG text.
-[POS]: Activity artwork for the live image routes. profile_theme supplies the SVG frame and palette.
-[PROTOCOL]: Update this header on change, then check AGENTS.md
+[INPUT]: Normalized activity snapshots from api/index.py.
+[OUTPUT]: Three standalone data-driven SVGs, including static and reduced-motion views.
+[POS]: Activity renderers for the public image routes; profile_theme supplies SVG framing.
 """
 
 import datetime as dt
+import math
 from html import escape
 from itertools import groupby
 from statistics import median
 
-from profile_theme import MONO, P, SANS, close_svg, open_svg
+from profile_theme import MONO, SANS, close_svg, open_svg
 
+INK = "#f0f5e9"
+MUTE = "#b6c3b6"
+QUIET = "#95a79b"
+PINE = "#9cf2ad"
+AMBER = "#f0cd83"
+RULE = "#35483b"
 
-def _metric(metric: tuple, x: int, centered: bool) -> str:
-    value, label, note = metric
-    anchor = ' text-anchor="middle"' if centered else ""
-    width = 242 if centered else 198
-    value_size = min(40, width / max(1, len(str(value)) * .62))
-    note_size = min(12, width / max(1, len(str(note)) * .62))
-    return f"""<g{anchor}>
-  <text x="{x}" y="81" class="label">{escape(str(label).upper())}</text>
-  <text x="{x if centered else x - 2}" y="127" fill="#f3f4f6" font-size="{value_size:g}" font-weight="600" letter-spacing="-2">{escape(str(value))}</text>
-  <text x="{x}" y="{152 if centered else 153}" class="note" style="font-size:{note_size:.1f}px">{escape(str(note))}</text>
-</g>"""
+def _safe(value):
+    return escape(str(value), quote=True)
 
+def _count(d, k, *, grouped=False):
+    v = d.get(k)
+    return "—" if v is None else f"{v:,}" if grouped else str(v)
 
-def _commit_graph(current, longest, accent: str, accent_hi: str) -> str:
-    try:
-        current, longest = int(current), int(longest)
-    except (ValueError, TypeError):
-        progress = None
-        title = "Streak comparison unavailable"
-    else:
-        progress = min(1, max(0, current / longest)) if longest > 0 else 0
-        title = f"Current streak: {current} of {longest} days"
+def _text(x, y, label, size=14, color=MUTE, *, weight=450, anchor="start", spacing=0, face=MONO):
+    return (f'<text x="{x}" y="{y}" font-family="{face}" font-size="{size:g}" '
+            f'font-weight="{weight}" fill="{color}" text-anchor="{anchor}" '
+            f'letter-spacing="{spacing:g}">{_safe(label)}</text>')
 
-    branch = "M208 124H224C236 124 240 97 253 97H281C294 97 300 124 312 124H358"
-    highlight = ""
-    if progress:
-        highlight = f"""<clipPath id="streak-progress"><rect x="203" y="90" width="{5 + 150 * progress:.2f}" height="40"/></clipPath>
-    <use href="#commit-branch" clip-path="url(#streak-progress)" color="{accent_hi}"/>"""
-    return f"""<g><title>{title}</title>
-  <text x="360" y="81" text-anchor="end" fill="#a1a9b8" font-size="9" letter-spacing=".6">CURRENT / LONGEST</text>
-  <path d="M208 124H358" fill="none" stroke="#596273"/>
-  <g color="#667181"><g id="commit-branch" fill="#080a0d" stroke="currentColor" stroke-width="1.8">
-    <path d="{branch}" fill="none"/>
-    <circle cx="208" cy="124" r="3"/><circle cx="253" cy="97" r="3.5"/>
-    <circle cx="281" cy="97" r="3.5"/><circle cx="312" cy="124" r="3.5"/>
-  </g></g>
-  {highlight}
-  <path d="M358 119l5 5-5 5-5-5Z" fill="#080a0d" stroke="{accent if progress == 1 else '#667181'}" stroke-width="1.8"/>
-</g>"""
+def _value(x,y,label,width=220,size=50,**kw):
+    return _text(x,y,label,min(size,width/max(1,len(str(label))*.64)),INK,weight=640,spacing=-1.5,**kw)
 
+def _defs():
+    return """
+<linearGradient id="mesh-bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#202e23"/><stop offset=".48" stop-color="#101713"/><stop offset="1" stop-color="#101a15"/></linearGradient>
+<linearGradient id="warm-metal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#efe2aa"/><stop offset=".38" stop-color="#f4c77d"/><stop offset="1" stop-color="#ad8151"/></linearGradient>
+<linearGradient id="signal" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#597b60"/><stop offset="1" stop-color="#b2fac3"/></linearGradient>
+<linearGradient id="weekly-ink" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#83e7aa" stop-opacity=".4"/><stop offset="1" stop-color="#83e7aa" stop-opacity=".02"/></linearGradient>
+<pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 .5H.5V20" fill="none" stroke="#738e79" stroke-opacity=".078"/></pattern>"""
 
-def _streak_card(
-    calendar: bool,
-    hdr_left: str,
-    hdr_right: str,
-    left: tuple,
-    center: tuple,
-    right: tuple,
-    accent: str,
-    accent_hi: str,
-    static: bool,
-) -> str:
-    title = f"{hdr_left}: {center[0]} {center[1]}"
-    value, label, note = center
-    value_size = min(46 if calendar else 58, (122 if calendar else 158) / max(1, len(str(value)) * .62))
-    value = escape(str(value))
-    label = escape(str(label).upper())
-    note = escape(str(note))
-    accent, accent_hi = escape(accent), escape(accent_hi)
-    defs = '<linearGradient id="plate" x2="0" y2="1"><stop stop-color="#151820"/><stop offset="1" stop-color="#0c0e12"/></linearGradient>'
-    if calendar:
-        defs += '<linearGradient id="leaf" x2="0" y2="1"><stop stop-color="#25221e"/><stop offset="1" stop-color="#191612"/></linearGradient>'
+def _css(static):
+    if static:
+        return ""
+    return """
+@media (prefers-reduced-motion: no-preference){
+  .rule-in{transform-box:fill-box;transform-origin:left center;animation:scale-rule 1.1s cubic-bezier(.23,.78,.22,1) both}
+  .chip-in{animation:stage .65s cubic-bezier(.23,.78,.22,1) both}
+  .chip-b{animation-delay:.12s}.chip-c{animation-delay:.21s}
+  .turn-page{transform-box:fill-box;transform-origin:center bottom;animation:turn-leaf .95s cubic-bezier(.18,.68,.22,1) both}
+  .trace-in{animation:trace 1.25s cubic-bezier(.25,.73,.25,1) both}
+  .sector{animation:sector-in .55s ease-out both}
+  @keyframes scale-rule{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+  @keyframes stage{from{opacity:.18;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @keyframes turn-leaf{from{opacity:.5;transform:translateY(-4px) rotate(-3deg)}to{opacity:1;transform:none}}
+  @keyframes trace{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+  @keyframes sector-in{from{opacity:.45}to{opacity:1}}
+}"""
 
-    css = f"""
-    text {{ font-family: {MONO}; }}
-    .label {{ fill: #a1a9b8; font-size: 11px; font-weight: 600; letter-spacing: .65px; }}
-    .note {{ fill: #a1a9b8; font-size: 12px; }}"""
-    glint = ""
-    if calendar and not static:
-        css += """
-    @media (prefers-reduced-motion: no-preference) {
-      .leaf-glint { animation: leaf-glint .8s ease-out 1; }
-      @keyframes leaf-glint {
-        0% { transform: translateX(0); opacity: 0; }
-        24%, 65% { opacity: .85; }
-        100% { transform: translateX(111px); opacity: 0; }
-      }
-    }"""
-        glint = f'<path class="leaf-glint" d="M364 76.5h21" opacity="0" stroke="{accent_hi}" stroke-width="2"/>'
+def _frame(h, title, static, *, extra_defs=""):
+    return [open_svg(860,h,title,extra_css=_css(static),extra_defs=_defs()+extra_defs),
+            f'<rect x=".5" y=".5" width="859" height="{h-1}" rx="17" fill="url(#mesh-bg)" stroke="{RULE}"/>',
+            f'<rect x="1" y="1" width="858" height="{h-2}" rx="17" fill="url(#grid)"/>']
 
-    parts = [
-        open_svg(860, 188, title, extra_css=css, extra_defs=defs),
-        '<rect x=".5" y=".5" width="859" height="187" rx="6" fill="url(#plate)" stroke="#373f52"/>',
-        '<path d="M1 38.5H859" stroke="#242936"/>',
-    ]
-    if calendar:
-        parts.append(f"""<g fill="none" stroke="{accent}" stroke-linecap="round" stroke-width="1.5">
-  <rect x="20.5" y="14.5" width="14" height="12" rx="2"/><path d="M24 12v5m7-5v5m-10 2h13"/>
-</g>""")
-    else:
-        parts.append(f"""<g fill="none" stroke="{accent_hi}" stroke-width="1.5">
-  <path d="M23 13v14m0-6c0-4 8-1 8-7"/>
-  <circle cx="23" cy="13" r="2" fill="#151820"/><circle cx="31" cy="13" r="2" fill="#151820"/><circle cx="23" cy="27" r="2" fill="#151820"/>
-</g>""")
+def _eyebrow(parts, label, handle, accent):
+    parts.extend([f'<path d="M25 23h4v8h-4zm7-3h4v11h-4zm7-3h4v14h-4Z" fill="{accent}"/>',
+                  _text(57,29,label,13,INK,weight=620,spacing=1.5),
+                  _text(835,29,handle,12,QUIET,anchor="end"),
+                  f'<path d="M24 44.5H836" stroke="{RULE}"/>'])
 
-    parts.extend([
-        f'<text x="44" y="24" class="label" style="fill:#f3f4f6">{escape(hdr_left)}</text>',
-        f'<text x="836" y="24" class="note" text-anchor="end">{escape(hdr_right)}</text>',
-    ])
-    if calendar:
-        parts.extend([
-            _metric(left, 141, centered=True),
-            f"""<path d="M277.5 61V162m305-101v101" stroke="#242936"/>
-<g stroke-linejoin="round">
-  <path d="M342 62L511 65L520 155L357 166Q351 166 351 160Z" fill="#151820" stroke="#49443b"/>
-  <path d="M348 60L514 62L512 154L352 159Z" fill="#29251e" stroke="#6f624e"/>
-  <path d="M351 58H509V127L482 152H351Z" fill="url(#leaf)" stroke="#a9987c"/>
-  <path d="M482 152Q487 143 484 127H509Z" fill="#51483a" stroke="#a9987c"/>
-  <path d="M488 130h12m-12 4h8m-8 4h4" stroke="#82745e"/>
-  <path d="M362 76.5H498" stroke="{accent}"/>
-  {glint}
-  <path d="M372 61h14m88 0h14" stroke="#080a0d" stroke-width="5" stroke-linecap="round"/>
-  <path d="M375 61V54a4 4 0 0 1 8 0v7m94 0V54a4 4 0 0 1 8 0v7" fill="none" stroke="{accent}" stroke-width="2.5"/>
-</g>
-<g text-anchor="middle">
-  <text x="430" y="121" fill="{accent_hi}" font-size="{value_size:g}" font-weight="700" letter-spacing="-3">{value}</text>
-  <text x="417" y="143" class="label" style="fill:{accent}">{label}</text>
-  <text x="430" y="180" class="note">{note}</text>
-</g>""",
-            _metric(right, 714, centered=True),
-        ])
-    else:
-        parts.extend([
-            f"""<path d="M19 56H369L385 72V168H19Z" fill="#080a0d" stroke="#373f52"/>
-<text x="37" y="80" class="label" style="fill:{accent_hi}">{label}</text>
-<text x="33" y="133" fill="#f3f4f6" font-size="{value_size:g}" font-weight="700" letter-spacing="-3">{value}</text>
-<text x="37" y="155" class="note">{note}</text>""",
-            _commit_graph(center[0], right[0], accent, accent_hi),
-            '<path d="M616.5 68V155" stroke="#242936"/>',
-            _metric(left, 411, centered=False),
-            _metric(right, 641, centered=False),
-        ])
-    parts.append(close_svg())
+def _ticks(x,y,r,accent):
+    ticks=[]
+    for i in range(31):
+        a=math.radians(150+i*8)
+        inside = r - (7 if i%5==0 else 3)
+        ticks.append(f'<path d="M{x+math.cos(a)*inside:.1f} {y+math.sin(a)*inside:.1f}L{x+math.cos(a)*r:.1f} {y+math.sin(a)*r:.1f}" stroke="{accent if i%5==0 else RULE}" stroke-width="1.5"/>')
+    return "".join(ticks)
+
+def _gauge(cx,cy,current,longest):
+    acc = PINE
+    # The dial measures an actual ratio, not fabricated daily history.
+    usable = isinstance(current,int) and isinstance(longest,int) and longest>0 and 0 <= current <= longest
+    frac = current/longest if usable else None
+    def pos(deg,r):
+        rad=math.radians(deg)
+        return f"{cx+r*math.cos(rad):.1f} {cy+r*math.sin(rad):.1f}"
+    def arc(end):
+        return f"M{pos(150,51)}A51 51 0 {int(end-150>180)} 1 {pos(end,51)}"
+    parts=['<g><title>Current streak relative to longest streak</title>',_ticks(cx,cy,61,acc),
+           f'<path d="{arc(390)}" fill="none" stroke="#334738" stroke-width="5.5" stroke-linecap="round"/>']
+    if frac is not None and frac>0:
+        parts.append(f'<path class="trace-in" d="{arc(150+240*frac)}" fill="none" stroke="url(#signal)" stroke-width="5.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100"/>')
+    percent = f"{100*frac:.0f}%" if frac is not None else "—"
+    parts.extend([_text(cx,cy+7,percent,22,acc,weight=600,anchor="middle"),
+                  _text(cx,cy+25,"OF BEST",9,QUIET,anchor="middle",spacing=1),"</g>"])
+    return "".join(parts)
+
+def render_github_streak_svg(gh: dict, static: bool=False) -> str:
+    current,record,total=(_count(gh,"current_streak"),_count(gh,"longest_streak"),_count(gh,"total",grouped=True))
+    best=gh.get("best_day") or {}
+    parts=_frame(223,f"GitHub shipping velocity: current streak {current} days; longest {record}; {total} contributions",static)
+    _eyebrow(parts,"GITHUB  /  STREAK MONITOR","@"+str(gh.get("username") or "soumyachk101"),PINE)
+    parts.extend([_text(30,76,"CURRENT STREAK",12,MUTE,weight=600,spacing=1.4),
+                  _value(24,156,current,235,83),_text(31,185,"consecutive days",17,INK,face=SANS),
+                  _gauge(297,129,gh.get("current_streak"),gh.get("longest_streak")),
+                  f'<path d="M388.5 68v124m238-124v124" stroke="{RULE}"/>',
+                  '<g class="chip-in chip-b">',_text(414,91,"LONGEST STREAK",12,MUTE,weight=600,spacing=1),
+                  _value(410,147,record,193,49),_text(414,173,"days on record",15,QUIET,face=SANS),'</g>',
+                  '<g class="chip-in chip-c">',_text(654,91,"CONTRIBUTIONS",12,MUTE,weight=600,spacing=1),
+                  _value(650,147,total,175,44),_text(654,173,"last 12 months",15,QUIET,face=SANS),'</g>',
+                  f'<path d="M24 202.5H836" stroke="{RULE}"/>',
+                  _text(30,217,"BEST DAY  /  "+_count(best,"count",grouped=True)+" contributions",10,QUIET,spacing=.65),
+                  close_svg()])
     return "\n".join(parts)
 
+def render_streak_svg(d: dict, static: bool=False) -> str:
+    cal=d.get("calendar") or {}; solved=d.get("solved") or {}
+    record=_count(cal,"max_streak"); days=_count(cal,"active_days",grouped=True); total=_count(solved,"All",grouped=True)
+    parts=_frame(228,f"LeetCode cadence: {record} day max streak; {days} active days; {total} problems solved",static)
+    _eyebrow(parts,"LEETCODE  /  CADENCE","@"+str(d.get("username") or "soumya-chk101"),AMBER)
+    # Archive leaves and binding are illustration, intentionally not a fictitious activity timeline.
+    parts.extend(['<g aria-hidden="true"><path d="M34 80l155-9 7 121-156 10Z" fill="#253629" stroke="#435a40"/><path d="M32 77l156-4 4 120-157 6Z" fill="#26372c" stroke="#50694e"/></g>',
+                  '<g class="turn-page"><rect x="34" y="70" width="154" height="123" rx="5" fill="url(#warm-metal)" stroke="#f4d69a"/>',
+                  '<path d="M34 92h154" stroke="#756443"/><path d="M64 76V66a4 4 0 0 1 8 0v10m80 0V66a4 4 0 0 1 8 0v10" fill="none" stroke="#2b3224" stroke-width="3"/>',
+                  _text(110,149,record,min(59,127/max(1,len(record)*.62)),"#18261c",weight=700,anchor="middle",spacing=-2),
+                  _text(111,173,"DAYS",12,"#334431",weight=660,anchor="middle",spacing=2.1),'</g>',
+                  _text(213,106,"Longest",29,INK,weight=590,face=SANS),
+                  _text(213,140,"solve streak",29,INK,weight=590,face=SANS),
+                  _text(214,167,"PERSONAL BEST",11,AMBER,weight=610,spacing=1.4),
+                  f'<path d="M404.5 70v124m216-124v124" stroke="{RULE}"/>',
+                  '<g class="chip-in chip-b">',_text(430,95,"ACTIVE DAYS",12,MUTE,weight=600,spacing=1.3),
+                  _value(427,153,days,164,55),_text(431,178,"days with activity",15,QUIET,face=SANS),'</g>',
+                  '<g class="chip-in chip-c">',_text(646,95,"PROBLEMS SOLVED",12,MUTE,weight=600,spacing=1.1),
+                  _value(642,153,total,179,55),_text(646,178,f"{_count(solved,'Hard')} hard · {_count(solved,'Medium')} medium",14,QUIET,face=SANS),'</g>',
+                  f'<path d="M24 207.5H836" stroke="{RULE}"/>',close_svg()])
+    return "\n".join(parts)
 
-def _count(data: dict, key: str, *, grouped: bool = False) -> str:
-    value = data.get(key)
-    if value is None:
-        return "—"
-    return f"{value:,}" if grouped else str(value)
-
-
-def render_github_streak_svg(gh: dict, static: bool = False) -> str:
-    best_count = _count(gh.get("best_day") or {}, "count", grouped=True)
-    return _streak_card(
-        False, "GITHUB SHIPPING VELOCITY", f"@{gh.get('username', 'soumyachk101')}",
-        (_count(gh, "total", grouped=True), "total contributions", "last 12 months"),
-        (_count(gh, "current_streak"), "day current streak", "daily active shipping"),
-        (_count(gh, "longest_streak"), "day longest streak", f"best day {best_count} contributions"),
-        P("sage"), P("sage_hi"), static,
-    )
-
-
-def render_streak_svg(d: dict, static: bool = False) -> str:
-    calendar = d.get("calendar") or {}
-    solved = d.get("solved") or {}
-    return _streak_card(
-        True, "LEETCODE CADENCE", f"leetcode.com/u/{d.get('username', 'soumya-chk101')}",
-        (_count(calendar, "active_days"), "total active days", "on leetcode"),
-        (_count(calendar, "max_streak"), "day max streak", "consistent problem solving"),
-        (_count(solved, "All"), "problems solved", f"{_count(solved, 'Hard')} hard · {_count(solved, 'Medium')} med"),
-        P("champagne"), P("champ_hi"), static,
-    )
-
-
-LEVEL_COLORS = (
-    "#080a0d",  # recorded zero, recessed graphite
-    "#29483b",
-    "#406b54",
-    "#609174",
-    "#80bd9c",  # highest daily tier, Nordic Pine highlight
-)
+LEVEL_COLORS = ("#18251e", "#305a3b", "#468655", "#66b77b", "#9cf2ad")
 MONTH_NAMES = (
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -223,8 +176,8 @@ def percentile_tiers(days: list[dict]) -> list[int]:
 
 def _weekly_trace(weekly: list[int | None], peak: int, static: bool) -> str:
     left, right, top, baseline = 22, 246, 249, 280
-    parts = [f'<path d="M{left} {top}H{right}" stroke="{P("rule")}" stroke-dasharray="2 4"/>',
-             f'<path d="M{left} {baseline}H{right}" stroke="{P("rule_hi")}"/>']
+    parts = [f'<path d="M{left} {top}H{right}" stroke="{RULE}" stroke-dasharray="2 4"/>',
+             f'<path d="M{left} {baseline}H{right}" stroke="{RULE}"/>']
     step = (right - left) / max(1, len(weekly))
     for recorded, run in groupby(enumerate(weekly), key=lambda item: item[1] is not None):
         if not recorded:
@@ -234,24 +187,24 @@ def _weekly_trace(weekly: list[int | None], peak: int, static: bool) -> str:
                   for col, value in run]
         if len(points) == 1:
             x, y = points[0]
-            parts.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="2" fill="{P("sage_hi")}"/>')
+            parts.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="2" fill="{PINE}"/>')
             continue
         line = "M" + " L".join(f"{x:.2f} {y:.2f}" for x, y in points)
         parts.append(f'<path d="{line} V{baseline} H{points[0][0]:.2f}Z" fill="url(#weekly-ink)"/>')
-        parts.append(f'<path d="{line}" fill="none" stroke="{P("sage_hi")}" stroke-width="1.6" stroke-linejoin="round"/>')
+        parts.append(f'<path d="{line}" fill="none" stroke="{PINE}" stroke-width="1.6" stroke-linejoin="round"/>')
         if not static:
-            parts.append(f'<path d="{line}" fill="none" stroke="{P("ink")}" stroke-opacity=".55" '
-                         'stroke-width="1.6" stroke-linejoin="round" clip-path="url(#weekly-glint)"/>')
+            parts.append(f'<path class="trace-in" d="{line}" fill="none" stroke="{INK}" stroke-opacity=".78" '
+                         'stroke-width="1.6" stroke-linejoin="round" pathLength="100" stroke-dasharray="100 100"/>')
     if peak:
         for col, value in enumerate(weekly):
             if value == peak:
                 x = left + (col + .5) * step
-                parts.append(f'<circle cx="{x:.2f}" cy="{top}" r="1.9" fill="{P("ink")}"/>')
+                parts.append(f'<circle cx="{x:.2f}" cy="{top}" r="1.9" fill="{INK}"/>')
     return "\n".join(parts)
 
 
 def _calendar_band(weeks, start_col, stop_col, first, last, grid_start,
-                   y, pitch, cell, best_date, peak) -> str:
+                   y, pitch, cell, best_date, peak, static) -> str:
     """Draw consecutive Sunday columns, leaving dates outside the window blank."""
     left, right = 304, 844
     row_step = cell + 2
@@ -261,7 +214,7 @@ def _calendar_band(weeks, start_col, stop_col, first, last, grid_start,
     for row, label in enumerate(("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")):
         baseline = y + row * row_step + cell / 2 + 3
         parts.append(f'<text x="{left - 4}" y="{baseline:.1f}" text-anchor="end" '
-                     f'font-size="9" fill="{P("subtle")}">{label}</text>')
+                     f'font-size="9" fill="{QUIET}">{label}</text>')
 
     for col in range(start_col, stop_col):
         week = weeks[col]
@@ -279,8 +232,10 @@ def _calendar_band(weeks, start_col, stop_col, first, last, grid_start,
         pad = min(1.4, (pitch - cell) / 2)
         frame_width = cell + 2 * pad
         frame_height = 6 * row_step + cell + 2 * pad
-        stroke = f' stroke="{P("sage_hi")}" stroke-width="1"' if is_peak else ""
-        parts.append(f'<g><title>{summary}</title><rect x="{x - pad:.1f}" y="{y - pad:.1f}" '
+        stroke = f' stroke="{PINE}" stroke-width="1"' if is_peak else ""
+        delay = ((col - start_col) * .019 + (.13 if start_col else 0))
+        motion = "" if static else f' class="sector" style="animation-delay:{delay:.3f}s"'
+        parts.append(f'<g{motion}><title>{summary}</title><rect x="{x - pad:.1f}" y="{y - pad:.1f}" '
                      f'width="{frame_width:.1f}" height="{frame_height:.1f}" rx="3" '
                      f'fill="transparent"{stroke}/>')
         for row in range(7):
@@ -300,14 +255,14 @@ def _calendar_band(weeks, start_col, stop_col, first, last, grid_start,
                              f'<rect x="{x:.1f}" y="{cy:.1f}" width="{cell:.1f}" '
                              f'height="{cell:.1f}" fill="transparent"/>'
                              f'<path d="M{center - cell * .2:.1f} {cy + cell * .7:.1f} '
-                             f'l{cell * .4:.1f} {-cell * .4:.1f}" stroke="{P("subtle")}"/></g>')
+                             f'l{cell * .4:.1f} {-cell * .4:.1f}" stroke="{QUIET}"/></g>')
                 continue
             date, count, tier = week[row]
             border = ""
             if date == best_date:
-                border = f' stroke="{P("ink")}" stroke-width="1.7"'
+                border = f' stroke="{INK}" stroke-width="1.7"'
             elif tier == 0:
-                border = f' stroke="{P("rule_hi")}" stroke-width=".8"'
+                border = f' stroke="{RULE}" stroke-width=".8"'
             parts.append(f'<rect x="{x:.1f}" y="{cy:.1f}" width="{cell:.1f}" '
                          f'height="{cell:.1f}" rx="2" fill="{LEVEL_COLORS[tier]}"{border}>'
                          f'<title>{escape(date)}: {count:,} contributions</title></rect>')
@@ -330,7 +285,7 @@ def _calendar_band(weeks, start_col, stop_col, first, last, grid_start,
 
 
 def render_github_heatmap_svg(data: dict, static: bool = False) -> str:
-    w, h = 860, 358
+    w, h = 860, 414
     days = sorted(data.get("days") or [], key=lambda day: day["date"])
     observed = [day for day in days if day.get("count") is not None]
     recorded_total = sum(int(day["count"]) for day in observed)
@@ -349,7 +304,6 @@ def render_github_heatmap_svg(data: dict, static: bool = False) -> str:
     active = sum(int(day["count"]) > 0 for day in observed)
     active_label = f"{active} active days" if observed else "Activity unavailable"
     mean_day = f"{recorded_total / len(observed):.1f}" if observed else "—"
-    fetched = escape(str(data.get("fetched") or "—"))
 
     weeks = []
     period = "Dates unavailable"
@@ -386,48 +340,25 @@ def render_github_heatmap_svg(data: dict, static: bool = False) -> str:
             else:
                 peak_note = f"{ties} weeks tied for peak"
 
-    css = ""
-    defs = f"""<linearGradient id="weekly-ink" x2="0" y2="1">
-  <stop stop-color="{P("sage")}" stop-opacity=".25"/><stop offset="1" stop-color="{P("sage")}" stop-opacity=".03"/>
-</linearGradient>"""
-    if samples and not static:
-        defs += '<clipPath id="weekly-glint"><rect class="sweep" x="-25" y="242" width="22" height="45"/></clipPath>'
-        css = """@media (prefers-reduced-motion: no-preference) {
-  .sweep { animation: pass 1.1s .15s ease-out; }
-  @keyframes pass { to { transform: translateX(278px); } }
-}"""
-
-    annual_size = min(53, 226 / (.62 * len(total_label)))
     total_heading = "RECORDED CONTRIBUTIONS" if has_missing and data.get("total") is None else "ANNUAL CONTRIBUTIONS"
-    parts = [
-        open_svg(w, h, title=f"GitHub Contribution Matrix: {total_label} contributions",
-                 extra_defs=defs, extra_css=css),
-        f'<rect x=".5" y=".5" width="859" height="357" rx="6" fill="{P("chassis")}" stroke="{P("rule_hi")}"/>',
-        f'<path d="M6 1H267V357H6a5 5 0 0 1-5-5V6a5 5 0 0 1 5-5Z" fill="{P("surface")}"/>',
-        f"""<g font-family="{MONO}" fill="{P("muted")}" font-size="10.5">
-  <path d="M267.5 1v356M1 326.5h858" stroke="{P("rule_hi")}"/>
-  <text x="21" y="28" letter-spacing=".8">{total_heading}</text>
-  <text x="18" y="82" font-size="{annual_size:g}" font-weight="650" letter-spacing="-2" fill="{P("ink")}">{total_label}</text>
-  <text x="21" y="102" fill="{P("sage_hi")}">{active_label}</text>
-  <path d="M21 114.5h225M21 214.5h225" stroke="{P("rule_hi")}"/>
-  <text x="21" y="139">Best day</text>
-  <text x="246" y="139" text-anchor="end" font-size="21" fill="{P("ink")}">{best_label}</text>
-  <text x="21" y="154">{best_note}</text>
-  <text x="246" y="154" text-anchor="end">{escape(best_date)}</text>
-  <text x="21" y="178">Current streak</text>
-  <text x="246" y="178" text-anchor="end" font-size="18" fill="{P("ink")}">{escape(streak_label)}</text>
-  <text x="21" y="202">Daily mean</text>
-  <text x="246" y="202" text-anchor="end" font-size="18" fill="{P("ink")}">{mean_day}</text>
-  <text x="21" y="235" fill="{P("ink")}" font-weight="600">WEEKLY TOTALS</text>
-  <text x="246" y="235" text-anchor="end">SQRT SCALE</text>
-  <text x="21" y="299">Median {median_label}/wk</text>
-  <text x="246" y="299" text-anchor="end">Peak {peak_label}</text>
-  <text x="21" y="316">{peak_note}</text>
-  <text x="21" y="346">SYNCED {fetched}</text>
-  <text x="283" y="27" font-family="{SANS}" font-size="21" font-weight="600" fill="{P("ink")}">GitHub contribution calendar</text>
-  <text x="844" y="26" text-anchor="end">{period}</text>""",
-        _weekly_trace(weekly, peak, static),
-    ]
+    parts = _frame(h, f"GitHub Contribution Matrix: {total_label} contributions", static)
+    _eyebrow(parts, "GITHUB  /  CONTRIBUTION ATLAS", "@"+str(data.get("username") or "soumyachk101"), PINE)
+    parts.extend([f'<g transform="translate(0 47)" font-family="{MONO}" fill="{MUTE}" font-size="11">',
+        '<path d="M11 11h249v307H11z" fill="#14221a" stroke="#344c3a"/>',
+        f'<path d="M24 116.5h219m-219 94h219M16 326.5h828" stroke="{RULE}"/>',
+        _text(23,35,total_heading,11,QUIET,weight=620,spacing=1),
+        _value(20,84,total_label,224,52),_text(23,105,active_label,11,PINE),
+        _text(23,140,"Best day",12,MUTE),_text(245,140,best_label,18,INK,anchor="end",weight=610),
+        _text(23,156,best_note,10,QUIET),_text(245,156,best_date,10,QUIET,anchor="end"),
+        _text(23,178,"Current streak",12,MUTE),_text(245,178,streak_label,16,INK,anchor="end"),
+        _text(23,199,"Daily mean",12,MUTE),_text(245,199,mean_day,16,INK,anchor="end"),
+        _text(23,235,"WEEKLY TOTALS",11,INK,weight=620,spacing=.8),_text(246,235,"SQRT SCALE",10,QUIET,anchor="end"),
+        _text(23,299,f"Median {median_label}/wk",11,MUTE),_text(246,299,f"Peak {peak_label}",11,MUTE,anchor="end"),
+        _text(23,312,peak_note,10,QUIET),
+        _text(24,348,"SYNC  /  "+str(data.get("fetched") or "—"),10.5,QUIET,spacing=.4),
+        _text(284,24,"Activity by day",19,INK,weight=620,face=SANS),_text(844,24,period,10.5,QUIET,anchor="end"),
+        _weekly_trace(weekly,peak,static),
+    ])
 
     if weeks:
         cols = len(weeks)
@@ -439,23 +370,23 @@ def render_github_heatmap_svg(data: dict, static: bool = False) -> str:
         for band, top in enumerate(tops):
             start = band * band_cols
             parts.append(_calendar_band(weeks, start, min(start + band_cols, cols), first, last,
-                                        grid_start, top, pitch, cell, best_date, peak))
+                                        grid_start, top, pitch, cell, best_date, peak, static))
     else:
         parts.append(f'<text x="564" y="181" text-anchor="middle" font-size="13" '
-                     f'fill="{P("ink")}">No contribution data</text>')
+                     f'fill="{INK}">No contribution data</text>')
 
     if best_date:
-        parts.append(f'<rect x="284" y="337" width="10" height="10" rx="2" fill="{P("sage_lo")}" stroke="{P("ink")}" stroke-width="1.7"/>')
+        parts.append(f'<rect x="284" y="337" width="10" height="10" rx="2" fill="{LEVEL_COLORS[1]}" stroke="{INK}" stroke-width="1.7"/>')
         parts.append('<text x="300" y="346">Best day</text>')
     if peak:
-        parts.append(f'<rect x="367" y="336" width="7" height="13" rx="2" fill="none" stroke="{P("sage_hi")}"/>')
+        parts.append(f'<rect x="367" y="336" width="7" height="13" rx="2" fill="none" stroke="{PINE}"/>')
         parts.append('<text x="380" y="346">Peak week</text>')
     if has_missing:
-        parts.append(f'<path d="M457 346l6-7" stroke="{P("subtle")}"/><text x="469" y="346">Missing</text>')
+        parts.append(f'<path d="M457 346l6-7" stroke="{QUIET}"/><text x="469" y="346">Missing</text>')
     parts.append('<text x="687" y="346" text-anchor="end">PERCENTILE SCALE</text>')
     parts.append('<text x="710" y="346" text-anchor="end">0</text>')
     for i, color in enumerate(LEVEL_COLORS):
-        border = f' stroke="{P("rule_hi")}" stroke-width=".8"' if i == 0 else ""
+        border = f' stroke="{RULE}" stroke-width=".8"' if i == 0 else ""
         parts.append(f'<rect x="{718 + 16 * i}" y="336" width="12" height="12" rx="2" fill="{color}"{border}/>')
     parts.append('<text x="844" y="346" text-anchor="end">More</text></g>')
     parts.append(close_svg())
