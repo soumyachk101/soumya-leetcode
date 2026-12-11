@@ -82,21 +82,38 @@ def close_svg() -> str:
 def render_visitor_svg(count_str: str, static: bool = False) -> str:
     count = str(count_str or "—")
     digits = count.zfill(3) if count.isascii() and count.isdigit() else count
-    divider = 139
-    count_width = max(54, len(digits) * 8 + 24)
+    divider = 148
+    count_width = max(62, len(digits) * 8 + 25)
     width = divider + count_width
+    motion = "" if static else """
+@media (prefers-reduced-motion:no-preference) {
+  .iris { animation:camera-iris .7s cubic-bezier(.2,.76,.25,1) both; transform-box:fill-box;transform-origin:center; }
+  .counter-glaze { animation:stamp-counter .9s cubic-bezier(.17,.7,.25,1) both; }
+  @keyframes camera-iris { from {transform:scale(.42);opacity:.4;} to {transform:none;opacity:1;} }
+  @keyframes stamp-counter { from {opacity:.2;} to {opacity:1;} }
+}
+"""
+    defs = """
+<linearGradient id="meterPlate" x1="0%" y1="0%" x2="100%" y2="100%">
+  <stop stop-color="#24382b"/><stop offset=".7" stop-color="#111b14"/><stop offset="1" stop-color="#101713"/>
+</linearGradient>
+<linearGradient id="meterFoil" x1="0%" y1="100%" x2="100%" y2="0%">
+  <stop stop-color="#54432a"/><stop offset=".48" stop-color="#3a3322"/><stop offset="1" stop-color="#695238"/>
+</linearGradient>
+"""
     return "\n".join((
-        open_svg(width, 32, f"Profile views: {count}"),
-        f'<path d="M5 .5H{width - .5}V25l-6.5 6.5H.5v-26Z" fill="#101318" stroke="#545c67"/>',
-        '<path d="M5.5 1H32v23l-7 7H1V5Z" fill="#22272e"/>',
-        '<g fill="none" stroke="#f2ce92" stroke-width="1.5" stroke-linejoin="round">'
-        '<path d="M5.5 16Q15.5 2.5 25.5 16Q15.5 29.5 5.5 16Z"/>'
-        '<circle cx="15.5" cy="16" r="3.5"/></g>',
-        '<circle cx="16.6" cy="14.7" r="1" fill="#efe3cf"/>',
-        f'<path d="M{divider} 6v20" stroke="#595043"/>',
-        f'<text x="39" y="20" font-family="{MONO}" font-size="11" font-weight="600" '
-        'letter-spacing=".45" fill="#f1f2f4">PROFILE VIEWS</text>',
-        f'<text x="{divider + count_width / 2:g}" y="20.5" text-anchor="middle" '
-        f'font-family="{MONO}" font-size="12" font-weight="700" fill="#f2ce92">{escape(digits)}</text>',
+        open_svg(width, 36, f"Profile views: {count}", motion, defs),
+        f'<rect x=".5" y=".5" width="{width - 1}" height="35" rx="7" fill="url(#meterPlate)" stroke="#4b6251"/>',
+        f'<path d="M38.5 7v22M{divider - 1}.5 7v22" fill="none" stroke="#48604e"/>',
+        '<path d="M7.5 11V8h5m12 0h5v3m0 14v3h-5m-12 0h-5v-3" fill="none" stroke="#60866b"/>',
+        '<path d="M8 18c3.2-4.9 6.7-7 10.5-7s7.3 2.1 10.5 7c-3.2 4.9-6.7 7-10.5 7S11.2 22.9 8 18Z" fill="none" stroke="#9cf2ad" stroke-width="1.35"/>',
+        '<g class="iris"><circle cx="18.5" cy="18" r="3.65" fill="#9cf2ad"/>'
+        '<circle cx="19.85" cy="16.65" r="1.15" fill="#f0f5e9"/></g>',
+        f'<text x="47" y="22" font-family="{MONO}" font-size="10" font-weight="650" '
+        'letter-spacing=".45" fill="#f0f5e9">PROFILE VIEWS</text>',
+        f'<rect class="counter-glaze" x="{divider + 5}" y="5.5" width="{count_width - 11}" height="25" '
+        'rx="4" fill="url(#meterFoil)" stroke="#a48353"/>',
+        f'<text x="{divider + count_width / 2:g}" y="23" text-anchor="middle" '
+        f'font-family="{MONO}" font-size="14" font-weight="700" fill="#f7dd9c">{escape(digits)}</text>',
         close_svg(),
     ))

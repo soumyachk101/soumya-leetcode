@@ -1,7 +1,7 @@
 """LeetCode's live profile instruments.
 
 [INPUT]: Normalized public counts, calendar records, earned badges and cached PNG icon data.
-[OUTPUT]: Render the solve dial and honors archive as accessible, standalone SVG images.
+[OUTPUT]: Render the solve dial and a medal cabinet with official, self-contained badge art.
 [POS]: api.index selects the data; all visual geometry is computed from that snapshot.
 [PROTOCOL]: Update this header on change, then check AGENTS.md.
 """
@@ -205,15 +205,25 @@ def render_card_svg(d: dict, static: bool = False) -> str:
     return "".join(parts)
 
 
-def _medallion_badge(badge, cx, cy, size, icons):
-    name = short_title(badge)
+def _badge_png(badge, icons):
     png = icons.get(str(badge.get("icon") or ""))
-    if png and isinstance(png, str) and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", png):
-        return (f'<image data-date="{escape(date_earned(badge))}" x="{cx-size/2:g}" y="{cy-size/2:g}" width="{size}" height="{size}" '
-                f'preserveAspectRatio="xMidYMid meet" href="data:image/png;base64,{png}"/>')
-    days = milestone_days(badge)
-    mark = str(days) if days else "".join(w[0] for w in name.split()[:2]).upper() or "LC"
-    return _label(cx, cy+size*.12, mark, int(size*.34), AMBER, anchor="middle", family=SANS, weight=700)
+    if isinstance(png, str) and len(png) % 4 == 0 and re.fullmatch(r"iVBORw0KGgo[A-Za-z0-9+/]+={0,2}", png):
+        return png
+    return ""
+
+
+def _medallion_badge(badge, cx, cy, size, png):
+    if png:
+        source = escape(str(badge["icon"]))
+        date = escape(date_earned(badge))
+        return (f'<image data-icon="{source}" data-date="{date}" x="{cx-size/2:g}" y="{cy-size/2:g}" '
+                f'width="{size}" height="{size}" preserveAspectRatio="xMidYMid meet" '
+                f'href="data:image/png;base64,{png}"/>')
+    # Distinct unillustrated placeholder; never substitute a made-up official medal.
+    w = size * .19
+    return (f'<g fill="none" stroke="{MUTED}" stroke-width="1.4" stroke-opacity=".8">'
+            f'<rect x="{cx-w:g}" y="{cy-w:g}" width="{2*w:g}" height="{2*w:g}" rx="3" stroke-dasharray="2 3"/>'
+            f'<path d="M{cx-w*.52:g} {cy:g}h{w*1.04:g}"/></g>')
 
 
 def _seal(cx, cy):
@@ -257,20 +267,24 @@ def render_badges_art(d: dict, static: bool, icons: dict[str, str]) -> str:
     parts.append("<desc>"+escape("; ".join(f"{badge_name(b)} ({date_earned(b) or 'date unavailable'})"
                                          for b in [featured,*badges]))+"</desc>")
     center = 140 if badges else W/2
+    featured_png = _badge_png(featured, icons)
     parts.extend((f'<rect x="{center-111:g}" y="108" width="222" height="241" rx="12" fill="#20271f" stroke="#6e6549"/>',
-                  _seal(center,207), _medallion_badge(featured,center,207,86,icons),
+                  _seal(center,207), _medallion_badge(featured,center,207,104,featured_png),
+                  _label(center,124,"FEATURED MEDAL" if featured_png else "ARTWORK UNAVAILABLE",
+                         10,AMBER,anchor="middle",tracking=1.0),
                   _wrapped_title(short_title(featured),center,304,21,17,anchor="middle"),
                   _label(center,340,date_earned(featured) or "—",12,AMBER,anchor="middle")))
     for i,b in enumerate(badges):
         row,col=divmod(i,2)
         x,y=274+col*286,110+row*77
         delay=min(i*.055,.45)
+        png = _badge_png(b, icons)
         parts.extend((f'<g class="entry" style="animation-delay:{delay:.2f}s"><title>{escape(badge_name(b))}</title>',
-                      f'<path d="M{x} {y+65}.5h266" stroke="{EDGE}"/>',
-                      f'<path d="M{x+1} {y+16}l19-11 19 11v22l-19 11-19-11Z" fill="#25382b" stroke="#566f52"/>',
-                      _medallion_badge(b,x+20,y+27,31,icons),
-                      _label(x+50,y+10,category(b),10,AMBER,tracking=1),
-                      _wrapped_title(short_title(b),x+50,y+30,23,16),
-                      _label(x+50,y+61,date_earned(b) or "—",12,MUTED),'</g>'))
+                      f'<path d="M{x} {y+68}.5h266" stroke="{EDGE}"/>',
+                      f'<rect x="{x}" y="{y+2}" width="59" height="59" rx="10" fill="#17231c" stroke="#4f6752"/>',
+                      _medallion_badge(b,x+29.5,y+31.5,51,png),
+                      _label(x+70,y+10,category(b) if png else f"{category(b)} / ART UNAVAILABLE",10,AMBER,tracking=.7),
+                      _wrapped_title(short_title(b),x+70,y+30,23,16),
+                      _label(x+70,y+61,date_earned(b) or "—",12,MUTED),'</g>'))
     parts.append(close_svg())
     return "".join(parts)

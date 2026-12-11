@@ -1,14 +1,12 @@
 """
-[INPUT]: Reads WSGI requests and fetches LeetCode, GitHub, badge icons and visitor counts.
+[INPUT]: Reads WSGI requests, public profile metrics and official LeetCode badge artwork.
 [OUTPUT]: Exports app, handler and the public profile SVG render functions.
 [POS]: Vercel routes reach this entry point. It owns upstream fallbacks and HTTP caching.
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
 
-import base64
 from datetime import date, datetime, timedelta, timezone
 from html import escape
-import io
 import json
 import os
 import re
@@ -16,9 +14,9 @@ import time
 from urllib.parse import parse_qs
 
 from bs4 import BeautifulSoup
-from PIL import Image
 import requests
 
+from profile_badge_icons import collect_badge_icons
 from profile_activity import render_github_heatmap_svg, render_github_streak_svg, render_streak_svg
 from profile_leetcode import pick_badge_label, render_badges_art, render_card_svg
 from profile_panels import render_highlights_svg, render_info_card_svg
@@ -52,7 +50,6 @@ FALLBACK_LEETCODE_JSON_URL = (
 )
 
 DATA_CACHE = {}  # username -> (timestamp, data)
-ICON_CACHE = {}  # url -> base64_png
 CACHE_TTL = 60  # 1 minute
 
 
@@ -206,32 +203,8 @@ def fetch_leetcode(username: str = "soumya-chk101") -> dict:
     return snapshot
 
 
-def fetch_icon_b64(url: str) -> str:
-    if url in ICON_CACHE:
-        return ICON_CACHE[url]
-    if url.startswith("/"):
-        url = "https://leetcode.com" + url
-    try:
-        resp = requests.get(url, timeout=15, headers={"User-Agent": "soumya-leetcode-api/1.0"})
-        resp.raise_for_status()
-        img = Image.open(io.BytesIO(resp.content)).convert("RGBA")
-        img.thumbnail((256, 256), Image.LANCZOS)
-        buf = io.BytesIO()
-        img.save(buf, "PNG", optimize=True)
-        b64 = base64.b64encode(buf.getvalue()).decode()
-        ICON_CACHE[url] = b64
-        return b64
-    except Exception:
-        return ""
-
-
 def render_badges_svg(d: dict, static: bool = False) -> str:
-    icons = {}
-    for badge in d.get("badges") or []:
-        url = badge.get("icon")
-        if url and url not in icons:
-            icons[url] = fetch_icon_b64(url)
-    return render_badges_art(d, static, icons)
+    return render_badges_art(d, static, collect_badge_icons(d.get("badges") or []))
 
 
 GH_DATA_CACHE = {}  # username -> (timestamp, data)

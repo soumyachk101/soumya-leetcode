@@ -1,158 +1,56 @@
-"""Render the engineering highlights and dossier panels.
+"""Render the engineering dossier and selected-builds index.
 
-[INPUT]: Accepts GitHub contribution and LeetCode statistics from api/index.py.
-[OUTPUT]: Provides render_highlights_svg and render_info_card_svg.
-[POS]: Combines fixed profile artwork with fetched metrics for the two profile panels.
-[PROTOCOL]: Update this header on change, then check AGENTS.md
+[INPUT]: Public GitHub activity and LeetCode statistics from api/index.py.
+[OUTPUT]: Two accessible, standalone SVG panels with optional one-shot motion.
+[POS]: Combines profile copy with live figures; never changes upstream data or cache behavior.
+[PROTOCOL]: Update this header on change, then check AGENTS.md.
 """
 
-from string import Template
+from html import escape
+
+from profile_theme import MONO, SANS, close_svg, open_svg
 
 
-PANEL = Template("""<svg xmlns="http://www.w3.org/2000/svg" width="860" height="290" viewBox="0 0 860 290" role="img" aria-label="Engineering Highlights: Systems, Awards &amp; Telemetry" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">
-  <title>Engineering Highlights: Systems, Awards &amp; Telemetry</title>
-  <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #f3f4f6; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-    .label, .metric { font-family: 'SF Mono', ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; }
-    .label { font-size: 10px; font-weight: 600; letter-spacing: .8px; fill: #a1a9b8; }
-    .name { font-size: 18px; font-weight: 700; }
-    .note { font-size: 13px; }
-    .secondary { font-size: 12.5px; fill: #a1a9b8; }
-    .metric { font-size: 19px; font-weight: 700; }
-    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-  </style>
-  <defs>
-    <linearGradient id="plate" x2="0%" y2="100%"><stop stop-color="#151820"/><stop offset="1" stop-color="#0c0e12"/></linearGradient>
-    <linearGradient id="signal" x2="100%" y2="0%"><stop stop-color="#263342"/><stop offset="1" stop-color="#151820"/></linearGradient>
-  </defs>
-  <rect x=".5" y=".5" width="859" height="289" rx="6" fill="url(#plate)" stroke="#373f52"/>
-  <text x="24" y="29" font-size="20" font-weight="700">ENGINEERING HIGHLIGHTS</text>
-  <text x="836" y="27" text-anchor="end" class="label">SYSTEMS · AWARDS · TELEMETRY</text>
-  <path d="M24 41.5H836" stroke="#373f52"/>
-  <path d="M20.5 52.5H493.5l9 9v42H20.5Z" fill="url(#signal)" stroke="#435667"/>
-  <path d="M22 162.5H503 M22 219.5H503 M521.5 52V272" fill="none" stroke="#373f52"/>
+PINE, AMBER, INK, MUTED, RULE = "#9cf2ad", "#f0cd83", "#f0f5e9", "#a8baac", "#3b5042"
+DEFS = """
+<linearGradient id="paper" x1="0%" y1="0%" x2="100%" y2="93%">
+  <stop stop-color="#24362a"/><stop offset=".48" stop-color="#151f19"/><stop offset="1" stop-color="#101713"/>
+</linearGradient>
+<linearGradient id="foil" x1="0%" y1="28%" x2="100%" y2="77%">
+  <stop stop-color="#9e7a49"/><stop offset=".32" stop-color="#f5d89a"/><stop offset=".51" stop-color="#ba9256"/><stop offset=".78" stop-color="#efcc87"/><stop offset="1" stop-color="#9e7a49"/>
+</linearGradient>
+<linearGradient id="well" x1="0%" y1="0%" x2="100%" y2="100%">
+  <stop stop-color="#192a20"/><stop offset="1" stop-color="#101914"/>
+</linearGradient>
+<pattern id="graph" width="22" height="22" patternUnits="userSpaceOnUse">
+  <path d="M22 .5H.5V22" fill="none" stroke="#b5d5bd" stroke-opacity=".07"/>
+</pattern>
+"""
+COLLECTION_MOTION = """
+@media (prefers-reduced-motion:no-preference) {
+  .index-line { animation:trace-index .95s cubic-bezier(.18,.7,.24,1) both; }
+  .build-row { animation:row-register .6s cubic-bezier(.16,.72,.23,1) backwards; }
+  .build-2 { animation-delay:.075s; }.build-3 { animation-delay:.15s; }.build-4 { animation-delay:.225s; }
+  .bench-light { animation:light-bench 1.3s ease-out both; }
+  @keyframes trace-index { from {stroke-dashoffset:100;} to {stroke-dashoffset:0;} }
+  @keyframes row-register { from {transform:translateX(-5px);opacity:.55;} to {transform:none;opacity:1;} }
+  @keyframes light-bench { 0% {opacity:.2;} 48% {opacity:.7;} 100% {opacity:.38;} }
+}
+"""
+DOSSIER_MOTION = """
+@media (prefers-reduced-motion:no-preference) {
+  .seal-foil { animation:set-seal .9s cubic-bezier(.21,.8,.22,1) both; transform-box:fill-box;transform-origin:center; }
+  .manifest-strip { animation:draw-strip .9s cubic-bezier(.13,.73,.22,1) both; }
+  @keyframes set-seal { from {transform:rotate(-12deg) scale(.88);opacity:.48;} to {transform:none;opacity:1;} }
+  @keyframes draw-strip { from {stroke-dashoffset:100;} to {stroke-dashoffset:0;} }
+}
+"""
 
-  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <g transform="translate(42 78)">
-      <path d="M-10 0h5c5 0 6-10 11-10h5M-6 0H11M-5 0c5 0 6 10 11 10h5" stroke="#9cb8d1" stroke-width="1.8"/>
-      <path d="m-12-4 4 4-4 4-4-4Z" fill="#c5d7e5"/>
-      <path d="M9-13h6v6H9Zm0 10h6v6H9Zm0 10h6v6H9Z" fill="#9cb8d1"/>
-    </g>
-    <g transform="translate(42 136)" stroke="#a1a9b8" stroke-width="1.6">
-      <ellipse rx="16" ry="7" transform="rotate(-34)"/>
-      <circle r="3.5" fill="#a1a9b8" stroke="none"/><circle cx="11" cy="-9" r="2.7" fill="#f3f4f6" stroke="none"/>
-    </g>
-    <g transform="translate(42 193)" stroke="#a1a9b8" stroke-width="1.6">
-      <path d="m-13-5 13-7 13 7L0 2Zm0 6L0 8l13-7m-26 6L0 14l13-7"/>
-    </g>
-    <g transform="translate(42 249)" stroke="#a1a9b8" stroke-width="1.6">
-      <path d="M-8 8V-8m15 1v3c0 5-3 7-9 7h-5"/>
-      <g fill="#151820"><circle cx="-8" cy="-9" r="3"/><circle cx="-8" cy="10" r="3"/><circle cx="7" cy="-8" r="3"/></g>
-    </g>
-  </g>
 
-  <g transform="translate(70 0)">
-    <text y="73" class="label" style="fill:#9cb8d1">MULTI-AGENT CLIENT</text>
-    <text y="94" class="name">Ensembyte</text>
-    <text y="131" class="label">DEVICE ENGINE</text>
-    <text y="152" class="name">Orbit</text>
-    <text y="188" class="label">WORKTREE MEMORY</text>
-    <text y="209" class="name">SwarmAI</text>
-    <text y="245" class="label">AI PR REVIEW</text>
-    <text y="266" class="name">VERCODE</text>
-  </g>
-  <g transform="translate(235 0)">
-    <text y="75" class="note">Swift ∞ Hydra parallel heads</text>
-    <text y="93" class="secondary">GPUI + Loro CRDT across OS</text>
-    <text y="133" class="note">Lightweight orchestration runtime</text>
-    <text y="151" class="secondary">Drives Claude Code, Cursor &amp; Codex</text>
-    <text y="190" class="note">Hybrid BM25 + dense n-gram</text>
-    <text y="208" class="secondary">Shared recall across parallel worktrees</text>
-    <text y="247" class="note">Deterministic static analysis</text>
-    <text y="265" class="secondary">Semgrep &amp; ESLint + task-routed LLM</text>
-  </g>
-
-  <g transform="translate(543 0)">
-    <text y="68" class="label">VERIFIED RECOGNITION</text>
-    <text y="95" font-size="13.5" font-weight="600">Credow · FusioniX '26 Joint Winner</text>
-    <text y="117" font-size="13.5" font-weight="600">DrishtiNet · DeepMind × Cloud '26 Finalist</text>
-    <text y="143" class="secondary">ISRO BAH '26 · Hacktoberfest '26 · SWOC S7</text>
-    <path d="M0 161.5H293" stroke="#373f52"/>
-    <text y="184" class="label">LIVE TELEMETRY</text>
-    <text y="208" class="metric">${gh_total}</text>
-    <text y="225" class="secondary">Contributions</text>
-    <text x="158" y="208" class="metric">${gh_streak}</text>
-    <text x="158" y="225" class="secondary">${gh_streak_label}</text>
-    <text y="253" class="metric">${lc_all}</text>
-    <text y="270" class="secondary">LC solved</text>
-    <text x="97" y="253" class="metric">${lc_hard}</text>
-    <text x="97" y="270" class="secondary">Hard</text>
-    <text x="187" y="253" class="metric">${lc_streak}</text>
-    <text x="187" y="270" class="secondary">Max LC streak</text>
-  </g>
-</svg>
-""")
-
-DOSSIER = Template("""<svg xmlns="http://www.w3.org/2000/svg" width="860" height="286" viewBox="0 0 860 286" role="img" aria-label="Soumya Chakraborty: Engineering Dossier" text-rendering="geometricPrecision" shape-rendering="geometricPrecision">
-  <title>Soumya Chakraborty: Engineering Dossier</title>
-  <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #f3f4f6; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-    .label, .technical { font-family: 'SF Mono', ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; }
-    .label { font-size: 10px; letter-spacing: 1px; font-weight: 600; fill: #a1a9b8; }
-    .lead { font-size: 15px; font-weight: 600; }
-    .detail { font-size: 13px; fill: #a1a9b8; }
-    .technical { font-size: 11px; fill: #a1a9b8; }
-    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-  </style>
-  <defs>
-    <linearGradient id="plate" x2="0%" y2="100%"><stop stop-color="#151820"/><stop offset="1" stop-color="#0c0e12"/></linearGradient>
-    <linearGradient id="medal" x1="0%" y1="0%" x2="100%" y2="85%"><stop stop-color="#efe3cf"/><stop offset=".55" stop-color="#e0cfb4"/><stop offset="1" stop-color="#a69377"/></linearGradient>
-  </defs>
-  <rect x=".5" y=".5" width="859" height="285" rx="6" fill="url(#plate)" stroke="#373f52"/>
-  <g class="label">
-    <text class="label" x="24" y="25">ENGINEERING DOSSIER</text>
-    <text class="label" x="836" y="25" text-anchor="end">PROFILE &amp; ARCHITECTURE SPEC</text>
-  </g>
-  <path d="M24 38.5H836 M325.5 53V266 M579.5 53V266 M344 155.5H836" fill="none" stroke="#373f52"/>
-  <text x="24" y="67" class="label">IDENTITY</text>
-  <text x="23" y="98" font-size="25" font-weight="700">Soumya Chakraborty</text>
-  <text x="24" y="122" class="detail">B.Tech CSE · Kolkata, IN</text>
-  <text x="24" y="143" class="technical">soumyachakraborty.dev</text>
-
-  <path d="M24.5 162.5H295.5L307.5 174.5V263.5H24.5Z" fill="#151820" stroke="#4a443d"/>
-  <g transform="translate(59 204)" aria-hidden="true">
-    <path d="m-13 11-6 28 12-7 6 6 4-26m0-2 7 27 5-7 10 2-11-26" fill="#595043" stroke="#a69377" stroke-width="1.2" stroke-linejoin="round"/>
-    <path d="m0-24 20 11v23L0 22l-20-12v-23Z" fill="url(#medal)"/>
-    <path d="m0-18 15 8V8L0 17l-15-9v-18Z" fill="#191d27"/>
-    <path d="M0-13 3-3 11 0 3 3 0 12-3 3-11 0-3-3Z" fill="#efe3cf"/>
-  </g>
-  <text x="95" y="184" class="label" style="fill:#e0cfb4">DEEPMIND × CLOUD '26</text>
-  <text x="94" y="209" font-size="19" font-weight="700" fill="#efe3cf" style="fill:#efe3cf">Regional Finalist</text>
-  <text x="95" y="231" class="detail">DrishtiNet · 10 City Buildathons</text>
-  <text x="95" y="250" class="technical">Nov 28, 2026 · Pitch Showcase</text>
-
-  <g transform="translate(347 0)">
-    <text y="68" class="label">LANGUAGES</text>
-    <text y="96" class="lead">Rust · TypeScript · Swift</text>
-    <text y="118" class="detail">Python · Go / C++ · SQL</text>
-    <text y="138" class="technical">macOS · Linux · Windows</text>
-    <text y="182" class="label">ENGINEERING FOCUS</text>
-    <text y="210" class="lead">Multi-Agent Orchestration</text>
-    <text y="232" class="detail">Deterministic Static Analysis</text>
-    <text y="252" class="technical">Attack-Path Risk &amp; x402 Vaults</text>
-  </g>
-  <g transform="translate(602 0)">
-    <text y="68" class="label">RUNTIMES &amp; SYNC</text>
-    <text y="96" class="lead">Hydra · GPUI · Tauri v2</text>
-    <text y="118" class="detail">Loro CRDT · SQLite Local-First</text>
-    <text y="138" class="technical">Parallel Git Worktree Isolation</text>
-    <text y="182" class="label">SHIP LOG &amp; TELEMETRY</text>
-    <text y="210" class="lead">FusioniX '26 Joint Winner</text>
-    <text y="232" class="detail">Credow · Algorand track</text>
-    $activity
-  </g>
-</svg>
-""")
+def _label(x, y, value, size=11, color=MUTED, *, weight=500, anchor="start", tracking=0, face=MONO):
+    return (f'<text x="{x}" y="{y}" text-anchor="{anchor}" font-family="{face}" '
+            f'font-size="{size:g}" font-weight="{weight}" letter-spacing="{tracking:g}" '
+            f'fill="{color}">{escape(str(value))}</text>')
 
 
 def _count(value: object) -> int | None:
@@ -173,9 +71,46 @@ def _github_streak(data: dict) -> tuple[int | None, str]:
     return _count(data.get("longest_streak")), "Longest streak"
 
 
+def _header(height, title, left_tag, right_tag, css):
+    return [
+        open_svg(860, height, title, extra_css=css, extra_defs=DEFS),
+        f'<rect x=".5" y=".5" width="859" height="{height - 1}" rx="17" fill="url(#paper)" stroke="{RULE}"/>',
+        f'<rect x="2" y="2" width="856" height="{height - 4}" rx="16" fill="url(#graph)"/>',
+        f'<path d="M24 23h13l5 5-5 5H24m8-12v14" fill="none" stroke="{PINE}" stroke-width="1.5"/>',
+        _label(55, 32, left_tag, 13, INK, weight=650, tracking=1.1),
+        _label(834, 32, right_tag, 11, MUTED, anchor="end", tracking=.6),
+        f'<path d="M24 47.5h812" stroke="{RULE}"/>',
+    ]
+
+
+def _stat(x, y, room, label, value, accent=INK, size=27):
+    # Fit the numeric values including grouped totals without shrinking the label.
+    adjusted = min(size, room / max(1, len(value) * .63))
+    return (_label(x, y, value, adjusted, accent, weight=650, tracking=-.55)
+            + _label(x + 1, y + 18, label, 11, MUTED, face=SANS))
+
+
+def _chip(x, y, label, color, *, featured=False):
+    width = 18 + len(label) * 6.4
+    return (f'<rect x="{x}" y="{y}" width="{width:g}" height="22" rx="4" '
+            f'fill="{("#263e2d" if featured else "#18261e")}" stroke="{("#496c51" if featured else RULE)}"/>'
+            + _label(x + 9, y + 15, label, 10, color, tracking=.35))
+
+
+BUILDS = (
+    ("Ensembyte", "MULTI-AGENT CLIENT", "Swift & Rust desktop clients", PINE,
+     "M-8 0h16M-8 0c5 0 4-8 9-8h7M-8 0c5 0 4 8 9 8h7"),
+    ("Orbit", "DEVICE ENGINE", "Local orchestration runtime", MUTED,
+     "M-9 0a9 6 0 1 0 18 0 9 6 0 1 0-18 0ZM0-9a5 9 0 1 0 0 18 5 9 0 1 0 0-18Z"),
+    ("SwarmAI", "WORKTREE MEMORY", "Shared recall across worktrees", MUTED,
+     "M0-8 9-3 0 2-9-3Z M-9 1 0 6 9 1 M-9 5 0 10 9 5"),
+    ("VERCODE", "AI PR REVIEW", "Static analysis and LLM review", MUTED,
+     "M-7-8v16m14-16v4c0 5-6 6-14 6m-3-9h6m-6 14h6m8-15h6"),
+)
+
+
 def render_highlights_svg(gh: dict, lc: dict, static: bool = False) -> str:
-    gh = gh or {}
-    lc = lc or {}
+    gh, lc = gh or {}, lc or {}
     solved = lc.get("solved") or {}
     all_solved = _count(solved.get("All"))
     if all_solved is None:
@@ -183,29 +118,83 @@ def render_highlights_svg(gh: dict, lc: dict, static: bool = False) -> str:
         if all(value is not None for value in levels):
             all_solved = sum(levels)
     streak, label = _github_streak(gh)
-    return PANEL.substitute(
-        gh_total=_metric(_count(gh.get("total"))),
-        gh_streak=_metric(streak, "d"),
-        gh_streak_label=label if streak is not None else "GitHub streak",
-        lc_all=_metric(all_solved),
-        lc_hard=_metric(_count(solved.get("Hard"))),
-        lc_streak=_metric(_count((lc.get("calendar") or {}).get("max_streak")), "d"),
-    )
+    parts = _header(363, "Engineering highlights: selected builds, DrishtiNet recognition and live statistics",
+                    "ENGINEERING  /  HIGHLIGHTS", "PROJECT INDEX + TELEMETRY", "" if static else COLLECTION_MOTION)
+    parts.extend([
+        _label(27, 83, "Selected builds", 25, INK, weight=650, face=SANS, tracking=-.4),
+        _label(484, 82, "04 ENTRIES", 10, MUTED, anchor="end", tracking=.7),
+        f'<path d="M504.5 66v272M26 97.5H486" stroke="{RULE}"/>',
+        f'<path class="index-line" d="M27 97.5H171" pathLength="100" stroke-dasharray="100 100" stroke="{PINE}" stroke-opacity=".72"/>',
+    ])
+    for idx, (name, tag, detail, accent, mark) in enumerate(BUILDS, 1):
+        top = 104 + (idx - 1) * 58
+        if idx == 1:
+            parts.append(f'<rect x="26.5" y="{top+.5}" width="460" height="55" rx="7" fill="#1e3427" stroke="#42634a"/>')
+        else:
+            parts.append(f'<path d="M26 {top+55}.5H486" stroke="{RULE}"/>')
+        parts.extend([
+            f'<g class="build-row build-{idx}">',
+            f'<rect x="37.5" y="{top+12}.5" width="32" height="32" rx="7" fill="#132218" stroke="{RULE}"/>',
+            f'<path d="{mark}" transform="translate(54 {top+28})" fill="none" stroke="{accent}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>',
+            _label(83, top+34, name, 19, INK, weight=650, face=SANS),
+            _label(237, top+22, tag, 10, accent, weight=630, tracking=.65),
+            _label(237, top+39, detail, 13, INK, face=SANS),
+            _label(473, top+33, f"0{idx}", 10, MUTED, anchor="end"),
+            "</g>",
+        ])
+    parts.extend([
+        '<path d="M526.5 67.5H816l16 16v85H526.5Z" fill="#2a281c" stroke="#665638"/>',
+        '<path d="M536.5 84v68m284-70-11-11" fill="none" stroke="#a7844d" stroke-opacity=".8"/>',
+        _label(550, 88, "BUILDATHON  /  RECOGNITION", 10, AMBER, weight=650, tracking=.8),
+        _label(549, 120, "DrishtiNet", 24, INK, weight=660, face=SANS, tracking=-.3),
+        _label(550, 144, "Google Startup Buildathon · Regional Finalist", 13, AMBER, face=SANS),
+        _label(528, 200, "ACTIVITY BENCH", 11, INK, weight=620, tracking=.95),
+        f'<circle class="bench-light" cx="828" cy="195" r="7" fill="{PINE}" opacity=".38"/>',
+        f'<circle cx="828" cy="195" r="3" fill="{PINE}"/>',
+        f'<path d="M527 209.5H833m-306 65h306M679.5 217v47m-53 18v46m104-46v46" stroke="{RULE}"/>',
+        _stat(528, 242, 142, "GitHub contributions", _metric(_count(gh.get("total"))), PINE),
+        _stat(697, 242, 127, label if streak is not None else "GitHub streak", _metric(streak, "d")),
+        _stat(528, 308, 90, "LC solved", _metric(all_solved)),
+        _stat(643, 308, 78, "LC hard", _metric(_count(solved.get("Hard"))), AMBER),
+        _stat(747, 308, 77, "Max LC streak", _metric(_count((lc.get("calendar") or {}).get("max_streak")), "d")),
+        close_svg(),
+    ])
+    return "\n".join(parts)
 
 
 def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
     gh_data = gh_data or {}
     total = _count(gh_data.get("total"))
     streak, label = _github_streak(gh_data)
-    figures = []
-    if total is not None:
-        unit = "contribution" if total == 1 else "contributions"
-        figures.append(f"{total:,} {unit}")
-    if streak is not None:
-        figures.append(f"{streak:,}d {label.lower()}")
-    activity = " · ".join(figures) or "Activity unavailable"
-    lines = figures if len(activity) > 34 else [activity]
-    return DOSSIER.substitute(activity="".join(
-        f'<text y="{252 + index * 16}" class="technical">{line}</text>'
-        for index, line in enumerate(lines)
-    ))
+    parts = _header(324, "Soumya Chakraborty: engineering dossier and GitHub activity",
+                    "ENGINEERING  /  DOSSIER", "SOUMYACHAKRABORTY.DEV", "" if static else DOSSIER_MOTION)
+    parts.extend([
+        _label(30, 77, "LOCAL-FIRST SOFTWARE", 11, PINE, weight=650, tracking=1.5),
+        _label(27, 128, "Soumya Chakraborty", 42, INK, weight=660, face=SANS, tracking=-1.25),
+        _label(30, 153, "Desktop apps, developer tools and multi-agent workflows", 15, MUTED, face=SANS),
+        f'<path d="M30 172.5h487m-487 47h802" stroke="{RULE}"/>',
+        _chip(30, 184, "RUST", PINE, featured=True), _chip(82, 184, "TYPESCRIPT", PINE, featured=True),
+        _chip(171, 184, "SWIFT", PINE, featured=True), _chip(228, 184, "PYTHON", MUTED),
+        _chip(292, 184, "GO", MUTED), _chip(330, 184, "C++", MUTED), _chip(374, 184, "SQL", MUTED),
+        '<path d="M535.5 65.5h281l15 15v125h-296Z" fill="#26251b" stroke="#65573c"/>',
+        '<path d="M547 77h118m145 1h9v10m0 98v8h-9M547 194h103" fill="none" stroke="#9a814f"/>',
+        '<g class="seal-foil" aria-hidden="true">',
+        '<path d="M572 151l-11 43 10-6 6 5 8-34m-3-6 9 39 5-6 10 4-11-40" fill="#665436" stroke="#caa66b" stroke-width="1.3" stroke-linejoin="round"/>',
+        '<path d="M584 89l9 7 11 2 4 11 7 9-4 11-1 11-10 5-7 9-11-2-11 1-7-9-10-5-1-11-4-11 7-9 4-11 11-2Z" fill="url(#foil)"/>',
+        '<circle cx="583" cy="122" r="22" fill="#333023" stroke="#f5d89a"/>',
+        f'<path d="M583 109l3 8 9 .5-7 5.5 2.5 8.5-7.5-5-7.5 5 2.5-8.5-7-5.5 9-.5Z" fill="{AMBER}"/>',
+        "</g>",
+        _label(624, 105, "GOOGLE STARTUP BUILDATHON", 10, AMBER, weight=630, tracking=.15),
+        _label(624, 136, "Regional Finalist", 20, INK, weight=650, face=SANS),
+        _label(625, 161, "DrishtiNet", 14, AMBER, face=SANS),
+        _label(30, 244, "ACTIVITY SNAPSHOT", 10, PINE, weight=650, tracking=1),
+        _label(831, 244, "TOOLCHAIN", 10, AMBER, anchor="end", tracking=.9),
+        f'<path class="manifest-strip" d="M30 254.5h802" pathLength="100" stroke-dasharray="100 100" stroke="{RULE}"/>',
+        f'<path d="M223.5 269v36m203-36v36" stroke="{RULE}"/>',
+        _stat(30, 286, 175, "GitHub contributions", _metric(total), INK, 25),
+        _stat(246, 286, 160, label if streak is not None else "GitHub streak", _metric(streak, "d"), PINE, 25),
+        _label(451, 281, "Tauri · GPUI · SQLite · Loro CRDT", 16, INK, weight=550, face=SANS),
+        _label(451, 303, "macOS · Linux · Windows", 12, MUTED, face=SANS),
+        close_svg(),
+    ])
+    return "\n".join(parts)
