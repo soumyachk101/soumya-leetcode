@@ -14,3 +14,9 @@ Vercel routes these images to the Python WSGI entry point in `api/index.py`. The
 | `/visitor.svg` | Profile view counter |
 
 Use `user` for the LeetCode username and `gh_user` for the GitHub username. Use `static=1` to disable motion. Cards use a 60-second cache. The visitor response disables caching.
+
+## Telemetry motion
+
+The five telemetry images use one-time reveals when embedded as SVG images; the numbers are part of the rendered SVG, not animated counters. They remain readable with animations disabled. Use `static=1` for the still variant; the animated version also respects the viewer's reduced-motion setting.
+
+Run the offline renderer checks with `python -m unittest discover -s tests`. The profile keeps the same Vercel URLs and continues to use source data or the existing snapshot fallback. A visual refresh does not create a GitHub commit for an accepted LeetCode solution.
