@@ -2,7 +2,7 @@
 
 [INPUT]: Public GitHub activity and LeetCode statistics from api/index.py.
 [OUTPUT]: Two accessible, standalone SVG panels with optional one-shot motion.
-[POS]: Combines profile copy with live figures; never changes upstream data or cache behavior.
+[POS]: Combines profile roles and project details with live figures without changing upstream data or caching.
 [PROTOCOL]: Update this header on change, then check AGENTS.md.
 """
 
@@ -166,10 +166,10 @@ def render_info_card_svg(gh_data: dict, static: bool = False) -> str:
     gh_data = gh_data or {}
     total = _count(gh_data.get("total"))
     streak, label = _github_streak(gh_data)
-    parts = _header(324, "Soumya Chakraborty: engineering dossier and GitHub activity",
+    parts = _header(324, "Soumya Chakraborty: Open-source Contributor and engineering dossier",
                     "ENGINEERING  /  DOSSIER", "SOUMYACHAKRABORTY.DEV", "" if static else DOSSIER_MOTION)
     parts.extend([
-        _label(30, 77, "LOCAL-FIRST SOFTWARE", 11, PINE, weight=650, tracking=1.5),
+        _label(30, 77, "LOCAL-FIRST SOFTWARE · Open-source Contributor", 11, PINE, weight=650, tracking=1.5),
         _label(27, 128, "Soumya Chakraborty", 42, INK, weight=660, face=SANS, tracking=-1.25),
         _label(30, 153, "Desktop apps, developer tools and multi-agent workflows", 15, MUTED, face=SANS),
         f'<path d="M30 172.5h487m-487 47h802" stroke="{RULE}"/>',
