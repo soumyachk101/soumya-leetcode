@@ -1,6 +1,6 @@
 """Check request-time rendering of the GitHub portfolio pictures.
 
-[INPUT]: The WSGI handler receives simulated snapshots and two forms of each public route.
+[INPUT]: The WSGI handler receives simulated snapshots and desktop, mobile and static portfolio routes.
 [OUTPUT]: Verify the fixed accounts, moving and static variants, changing values and safe icon fallback.
 [POS]: These checks run alongside the separate compatibility tests for the classic routes.
 [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -24,7 +24,7 @@ class PortfolioCards(unittest.TestCase):
         self.lc = self.enterContext(patch.object(index, "fetch_leetcode", return_value=self.leetcode))
         self.enterContext(patch.object(index, "collect_badge_icons", return_value={}))
         self.enterContext(patch.object(index, "fetch_languages", return_value={
-            "percentages": {"Rust": 41, "Swift": 59, "TypeScript": 0, "Python": 0, "Go / C++": 0}
+            "percentages": {"Rust": 41, "Swift": 59}
         }))
         self.enterContext(patch("urllib.request.urlopen", side_effect=AssertionError("Unexpected icon request")))
 
@@ -41,14 +41,14 @@ class PortfolioCards(unittest.TestCase):
         self.assertIn("image/svg+xml", capture["headers"]["Content-Type"])
         self.assertEqual("@keyframes" not in response, static)
         root = ET.fromstring(response)
-        self.assertEqual(root.get("width"), "860")
+        self.assertEqual(root.get("width"), "470" if name == "languages-mobile.svg" else "860")
         return root
 
     def test_every_route_renders_both_variants(self):
         for card, expected in {
             "hero-sc.svg": "12,917", "leetcode-card.svg": "465", "leetcode-streak.svg": "465",
             "leetcode-badges.svg": "200 Days", "streak-card.svg": "12,917",
-            "contrib-heatmap.svg": "12,917", "languages-card.svg": "41%",
+            "contrib-heatmap.svg": "12,917", "languages-card.svg": "41%", "languages-mobile.svg": "41%",
         }.items():
             with self.subTest(card=card):
                 regular, still = (self.request(card, flag) for flag in (False, True))

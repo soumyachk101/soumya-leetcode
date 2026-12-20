@@ -1,5 +1,5 @@
 """
-[INPUT]: Reads WSGI requests, public profile metrics and official LeetCode badge artwork.
+[INPUT]: WSGI parameters, GitHub's reported total and daily records, LeetCode metrics and official badge artwork.
 [OUTPUT]: Exports app and handler for classic cards and the fixed-account /portfolio/ routes.
 [POS]: Vercel routes reach this entry point. It combines live data with the portfolio package and controls caching.
 [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -230,13 +230,16 @@ GH_DATA_CACHE = {}  # username -> (timestamp, data)
 def parse_gh_count(text: str) -> int:
     m = re.match(r"(\d+(?:,\d{3})*|No)\s+contributions?\b", text.strip())
     if not m:
-        raise ValueError("GitHub calendar tooltip has no contribution count")
+        raise ValueError("GitHub calendar text has no contribution count")
     return 0 if m.group(1) == "No" else int(m.group(1).replace(",", ""))
 
 
-def github_snapshot(username: str, records: list[dict]) -> dict:
+def github_snapshot(username: str, records: list[dict], *, total: int | None = None) -> dict:
+    """The reported total can cover dates outside the visible grid. Only legacy snapshots lack it."""
     if not records:
         raise ValueError("GitHub calendar has no dated contribution records")
+    if total is not None and (type(total) is not int or total < 0):
+        raise ValueError("GitHub calendar has an invalid contribution total")
     days = sorted(records, key=lambda d: d["date"])
     longest = run = current = 0
     prev = None
@@ -256,7 +259,7 @@ def github_snapshot(username: str, records: list[dict]) -> dict:
     return {
         "username": username,
         "fetched": days[-1]["date"],
-        "total": sum(d["count"] for d in days),
+        "total": total if total is not None else sum(d["count"] for d in days),
         "best_day": max(days, key=lambda d: d["count"]),
         "longest_streak": longest,
         "current_streak": current,
@@ -270,6 +273,7 @@ def fetch_github_contributions_graphql(username: str, token: str) -> dict | None
       user(login: $login) {
         contributionsCollection {
           contributionCalendar {
+            totalContributions
             weeks {
               contributionDays {
                 date
@@ -303,7 +307,7 @@ def fetch_github_contributions_graphql(username: str, token: str) -> dict | None
             .get("contributionsCollection", {})
             .get("contributionCalendar")
         )
-        if not cal:
+        if not cal or cal.get("totalContributions") is None:
             return None
 
         level_map = {
@@ -322,7 +326,7 @@ def fetch_github_contributions_graphql(username: str, token: str) -> dict | None
             for w in cal["weeks"]
             for d in w["contributionDays"]
         ]
-        return github_snapshot(username, days)
+        return github_snapshot(username, days, total=cal["totalContributions"])
     except Exception:
         return None
 
@@ -354,6 +358,10 @@ def fetch_github_contributions(username: str = "soumyachk101") -> dict:
         )
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "html.parser")
+        heading = soup.select_one("#js-contribution-activity-description")
+        if heading is None:
+            raise ValueError("GitHub calendar has no contribution headline")
+        total = parse_gh_count(heading.get_text(" ", strip=True))
         tips = {t["for"]: t.get_text(" ", strip=True) for t in soup.select("tool-tip[for]")}
         days = [
             {
@@ -363,7 +371,7 @@ def fetch_github_contributions(username: str = "soumyachk101") -> dict:
             }
             for td in soup.select("td.ContributionCalendar-day[data-date]")
         ]
-        data = github_snapshot(username, days)
+        data = github_snapshot(username, days, total=total)
     except (requests.RequestException, ValueError, TypeError, KeyError):
         if username in GH_DATA_CACHE and now - GH_DATA_CACHE[username][0] < STALE_TTL:
             return GH_DATA_CACHE[username][1]
@@ -378,7 +386,7 @@ def fetch_github_contributions(username: str = "soumyachk101") -> dict:
         saved = resp.json()
         if saved["username"].lower() != username.lower():
             raise ValueError("GitHub snapshot belongs to another profile")
-        data = github_snapshot(username, saved["days"])
+        data = github_snapshot(username, saved["days"], total=saved.get("total"))
         date.fromisoformat(saved["fetched"])
         data["fetched"] = saved["fetched"]
     GH_DATA_CACHE[username] = (now, data)
@@ -497,8 +505,8 @@ def portfolio_svg(card: str, static: bool) -> str:
             leetcode = pool.submit(fetch_leetcode, PROFILE_LEETCODE)
             return make_hero.build_svg(github.result(), leetcode.result(), static=static)
 
-    if card == "languages-card.svg":
-        return make_languages_card.build_svg(fetch_languages(), static=static)
+    if card in ("languages-card.svg", "languages-mobile.svg"):
+        return make_languages_card.build_svg(fetch_languages(), static=static, mobile=card == "languages-mobile.svg")
     if card == "streak-card.svg":
         return render_streak_cards.build_github_svg(fetch_github_contributions(PROFILE_GITHUB), static=static)
     if card == "contrib-heatmap.svg":

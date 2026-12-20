@@ -10,7 +10,12 @@ Vercel routes these images to the Python WSGI entry point in `api/index.py`. The
 | `/portfolio/leetcode-card.svg` | LeetCode solved counts and ranking |
 | `/portfolio/leetcode-streak.svg` | LeetCode calendar |
 | `/portfolio/leetcode-badges.svg` | Earned badges and validated official icons |
-| `/portfolio/languages-card.svg` | Public project language bytes from the linked GitHub repositories |
+| `/portfolio/languages-card.svg` | Language record and byte counts for the linked public projects |
+| `/portfolio/languages-mobile.svg` | The same record and list stacked for narrow screens |
+
+The GitHub cards display the yearly total reported by GitHub. Streaks, daily means and weekly totals use the visible calendar cells. Their sum can differ from the yearly headline.
+
+Each language share uses all bytes reported by GitHub Linguist for the selected public repositories. The chart lists the five largest languages and groups the rest under Other. The colors on the record match the list. Both layouts use the same data.
 
 The function refreshes on demand. Responses advertise a 60-second cache. Warm instances reuse activity records for 60 seconds and public language records for five minutes. GitHub's image proxy can cache the pictures independently. Set `static=1` for a motion-free rendering.
 
@@ -37,4 +42,4 @@ Use `user` for the LeetCode username and `gh_user` for the GitHub username. Use 
 
 All eight profile images use one-time reveals when embedded as SVG images; the numbers are part of the rendered SVG, not animated counters. They remain readable with animations disabled. Use `static=1` for the still variant; the animated version also respects the viewer's reduced-motion setting.
 
-Install `requirements.txt`, then run the offline renderer and route contract checks with `python -m unittest discover -s tests`. The GitHub profile at [soumyachk101/soumyachk101](https://github.com/soumyachk101/soumyachk101) embeds the seven portfolio routes and links to the classic cards separately. This service fetches the live account data, or uses the existing snapshot fallback from that repository. The profile repository owns the layout and static SVGs; this service owns the live SVGs. A visual refresh does not create a GitHub commit for an accepted LeetCode solution.
+Install `requirements.txt`, then run the offline renderer and route contract checks with `python -m unittest discover -s tests`. The GitHub profile at [soumyachk101/soumyachk101](https://github.com/soumyachk101/soumyachk101) embeds seven portfolio cards with a mobile language variant and links to the classic cards separately. This service fetches the live account data, or uses the existing snapshot fallback from that repository. The profile repository owns the layout and static SVGs; this service owns the live SVGs. A visual refresh does not create a GitHub commit for an accepted LeetCode solution.
