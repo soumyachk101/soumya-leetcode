@@ -1,7 +1,7 @@
 """Exercise live and fallback language selection without contacting GitHub.
 
 [INPUT]: Mock HTTP responses provide project links, language maps and dated snapshots.
-[OUTPUT]: Regression checks for public scope, cache lifetime, fallback freshness and share calculation.
+[OUTPUT]: Regression checks for public scope, cache lifetime, fallback freshness and shares across all returned languages.
 [POS]: These tests isolate portfolio_sources from the WSGI endpoint and the network.
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -57,8 +57,8 @@ class PortfolioSourcesTest(unittest.TestCase):
             response(README), response({"Python": 9}), response({"TypeScript": 1}),
         ]
         first = sources.fetch_languages()
-        self.assertEqual(first["percentages"]["Rust"], 33)
-        self.assertEqual(first["percentages"]["Swift"], 67)
+        self.assertEqual(first["percentages"]["Rust"], 33.3)
+        self.assertEqual(first["percentages"]["Swift"], 66.7)
         self.assertEqual(sources.fetch_languages(), first)
         self.assertEqual([c.args[1] for c in self.get.call_args_list], [
             sources.README_URL,
@@ -80,7 +80,8 @@ class PortfolioSourcesTest(unittest.TestCase):
         actual = sources.fetch_languages()
         self.assertEqual(self.get.call_args.args[1], sources.SNAPSHOT_URL)
         self.assertEqual(actual["fetched"], fallback["fetched"])
-        self.assertEqual(actual["percentages"]["Go / C++"], 40)
+        self.assertEqual(actual["percentages"]["Go"], 30)
+        self.assertEqual(actual["percentages"]["C++"], 10)
         self.assertEqual(actual["percentages"]["Rust"], 60)
         self.assertEqual(actual["repositories"], fallback["repositories"])
         self.assertEqual(sources.fetch_languages(), actual)
