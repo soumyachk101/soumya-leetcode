@@ -1,26 +1,40 @@
 """
 [INPUT]: Reads WSGI requests, public profile metrics and official LeetCode badge artwork.
-[OUTPUT]: Exports app, handler and the public profile SVG render functions.
-[POS]: Vercel routes reach this entry point. It owns upstream fallbacks and HTTP caching.
+[OUTPUT]: Exports app and handler for classic cards and the fixed-account /portfolio/ routes.
+[POS]: Vercel routes reach this entry point. It combines live data with the portfolio package and controls caching.
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
 
-from datetime import date, datetime, timedelta, timezone
-from html import escape
 import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from html import escape
 from urllib.parse import parse_qs
 
-from bs4 import BeautifulSoup
 import requests
+from bs4 import BeautifulSoup
 
+from portfolio import (
+    make_hero,
+    make_languages_card,
+    render_heatmap_svg,
+    render_leetcode_badges_svg,
+    render_leetcode_svg,
+    render_streak_cards,
+)
+from portfolio_sources import fetch_languages
+from profile_activity import (
+    render_github_heatmap_svg,
+    render_github_streak_svg,
+    render_streak_svg,
+)
 from profile_badge_icons import collect_badge_icons
-from profile_activity import render_github_heatmap_svg, render_github_streak_svg, render_streak_svg
-from profile_leetcode import pick_badge_label, render_badges_art, render_card_svg
+from profile_leetcode import render_badges_art, render_card_svg
 from profile_panels import render_highlights_svg, render_info_card_svg
-from profile_theme import P, SANS, close_svg, open_svg, render_visitor_svg
+from profile_theme import SANS, P, close_svg, open_svg, render_visitor_svg
 
 LEETCODE_GRAPHQL = "https://leetcode.com/graphql"
 CORE_QUERY = """
@@ -50,7 +64,10 @@ FALLBACK_LEETCODE_JSON_URL = (
 )
 
 DATA_CACHE = {}  # username -> (timestamp, data)
-CACHE_TTL = 60  # 1 minute
+CACHE_TTL = 60
+STALE_TTL = 15 * 60
+PROFILE_GITHUB = "soumyachk101"
+PROFILE_LEETCODE = "soumya-chk101"
 
 
 def count(value: object) -> int:
@@ -193,7 +210,7 @@ def fetch_leetcode(username: str = "soumya-chk101") -> dict:
             calendar = None
         snapshot = leetcode_snapshot(username, core, calendar, datetime.now(timezone.utc).isoformat())
     except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError):
-        if cached:
+        if cached and now - cached[0] < STALE_TTL:
             return cached[1]
         if username.casefold() != "soumya-chk101":
             raise
@@ -348,7 +365,7 @@ def fetch_github_contributions(username: str = "soumyachk101") -> dict:
         ]
         data = github_snapshot(username, days)
     except (requests.RequestException, ValueError, TypeError, KeyError):
-        if username in GH_DATA_CACHE:
+        if username in GH_DATA_CACHE and now - GH_DATA_CACHE[username][0] < STALE_TTL:
             return GH_DATA_CACHE[username][1]
         if username.lower() != "soumyachk101":
             raise
@@ -432,9 +449,12 @@ def landing_page(host: str, username: str) -> str:
 </head>
 <body>
   <h1>Soumya Chakraborty Telemetry API <span class="tag">LIVE</span></h1>
-  <p>Real-time anodized-graphite SVG instrumentation deployed on Vercel with 60s Edge caching.</p>
+  <p>The profile cards refresh on request with a 60-second cache.</p>
 
-  <h3>Engineering Dossier</h3>
+  <h3>Portfolio cards</h3>
+  <div class="card-wrap"><img src="/portfolio/hero-sc.svg" alt="Portfolio studio and current activity" /></div>
+  <div class="card-wrap"><img src="/portfolio/languages-card.svg" alt="Language shares" /></div>
+  <h3>Classic engineering dossier</h3>
   <pre>&lt;img src="{base}/info-card.svg" width="860" /&gt;</pre>
   <div class="card-wrap"><img src="/info-card.svg?gh_user=soumyachk101" /></div>
 
@@ -469,6 +489,34 @@ def landing_page(host: str, username: str) -> str:
 </html>"""
 
 
+def portfolio_svg(card: str, static: bool) -> str:
+    """Render fixed-account portfolio cards in memory. Each source owns its fallback."""
+    if card == "hero-sc.svg":
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            github = pool.submit(fetch_github_contributions, PROFILE_GITHUB)
+            leetcode = pool.submit(fetch_leetcode, PROFILE_LEETCODE)
+            return make_hero.build_svg(github.result(), leetcode.result(), static=static)
+
+    if card == "languages-card.svg":
+        return make_languages_card.build_svg(fetch_languages(), static=static)
+    if card == "streak-card.svg":
+        return render_streak_cards.build_github_svg(fetch_github_contributions(PROFILE_GITHUB), static=static)
+    if card == "contrib-heatmap.svg":
+        return render_heatmap_svg.build_svg(fetch_github_contributions(PROFILE_GITHUB), static=static)
+    if card == "leetcode-streak.svg":
+        return render_streak_cards.build_leetcode_svg(fetch_leetcode(PROFILE_LEETCODE), static=static)
+    if card == "leetcode-card.svg":
+        return render_leetcode_svg.build_svg(fetch_leetcode(PROFILE_LEETCODE), static=static)
+    if card == "leetcode-badges.svg":
+        data = fetch_leetcode(PROFILE_LEETCODE)
+        badges = data["badges"]
+        # The offline renderer can fetch uncached icons. Only allow verified cached images here.
+        icons = {key: "data:image/png;base64," + value for key, value in collect_badge_icons(badges).items()}
+        safe = [badge if badge.get("icon") in icons else {**badge, "icon": ""} for badge in badges]
+        return render_leetcode_badges_svg.build_svg({**data, "badges": safe}, icons, static=static)
+    raise KeyError(card)
+
+
 # WSGI application callable for Vercel
 def app(environ, start_response):
     path = environ.get("PATH_INFO", "")
@@ -481,6 +529,14 @@ def app(environ, start_response):
         gh_user = "soumyachk101"
     static = qs.get("static", ["0"])[0] == "1"
     endpoint = qs.get("endpoint", [""])[0]
+
+    if path.startswith("/portfolio/") or "portfolio" in qs:
+        card = path.removeprefix("/portfolio/") if path.startswith("/portfolio/") else qs["portfolio"][0]
+        try:
+            svg = portfolio_svg(card, static)
+        except (requests.RequestException, ValueError, KeyError, TypeError, OSError, OverflowError):
+            return send_error("Portfolio data temporarily unavailable", start_response)
+        return send_svg(svg, start_response)
 
     # Check GitHub & Highlights endpoints first to avoid 'streak' matching 'github-streak'
     if "github-heatmap" in path or endpoint == "github-heatmap":
