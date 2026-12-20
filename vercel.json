@@ -2,6 +2,10 @@
   "version": 2,
   "rewrites": [
     {
+      "source": "/portfolio/:card",
+      "destination": "/api/index.py?portfolio=:card"
+    },
+    {
       "source": "/github-heatmap.svg",
       "destination": "/api/index.py?endpoint=github-heatmap"
     },
